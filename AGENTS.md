@@ -40,18 +40,24 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
+  fpga.py        `fpga-compile` / `fpga-collect` (+ `fpga-config`, `fpga-hw-config`,
+                 `fpga-check-json`): the hardware path of scripts/fpga-benchmark.sh
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
   README.md      the generated report; do not edit by hand
   site/          the benchmark website's page, which plots data/ in the browser
   data/          the generated results; do not edit by hand
+scripts/
+  fpga-benchmark.sh  runs the zoo on a Vollo card
 tests/
   models/
     test_models.py   every model on every config
     test_<model>.py  a model against its reference implementation
   benchmark/         the benchmark tooling
   test_catalog.py    the model file contract
+  test_fpga.py       `fpga-compile`, `fpga-collect` and the card's config
+                     detection, without a card
 ```
 
 ## The harness
@@ -116,6 +122,44 @@ uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vol
   The last line confirms which compiler you measured.
 - Without the `==<version>` pin, uv prefers the newest release on PyPI to the
   wheels in `--find-links`.
+
+## Running on an FPGA
+
+`source $VOLLO_SDK/setup.sh && scripts/fpga-benchmark.sh` runs every
+non-experimental size on a card. **The SDK is the only input**: the zoo config
+(V80, IA-420f, ...) is read off the card's hw config by `fpga-config`, and
+`--out` defaults to `<workdir>/results.json`. It never guesses: a card matching
+no zoo config (or several) is a setup error, resolved with `--config`.
+
+It needs `make`, `timeout`, a C compiler and either `uv` or Python >= 3.13
+(without `uv` it builds a plain venv and `pip install`s, constrained to the
+`uv.lock` versions; the `uv` path is the better tested). It uses public SDK
+features only: the wheels, `vollo-example` built from `$VOLLO_SDK/example`, and
+`vollo-tool read-hw-config`. Options
+(`--config`, `--device`, `--skip <model>|<model>-<size>` (repeatable), `--out`,
+`--workdir`, `--num-inferences`, `--spacing-ns`) are in the script's header.
+
+- The checkout may be read-only: the project is copied to `<workdir>/zoo` and
+  the venv, example build and programs all live in the workdir, which defaults
+  to `${XDG_CACHE_HOME:-~/.cache}/vollo-model-zoo/fpga-benchmark`.
+- `vollo_model_zoo/fpga.py` saves programs, which the VM path never does:
+  `fpga-compile` compiles each size for the card's hw config and `program.save()`s
+  it; `fpga-collect` assembles the results JSON. Both use the public API only, so
+  they work against released SDKs.
+- Exit codes: `0` no compiled program failed on the card (runs skipped for an
+  old `vollo-example` included); `1` a compiled program failed on the card; `2`
+  nothing compiled; `64` setup error. The JSON is written for 0, 1 and 2.
+- `--skip` excludes a model or a size from the run; the zoo keeps no list of
+  exclusions of its own. A `--skip` naming no model or size is a setup error,
+  so a typo can't silently run something the caller meant to exclude.
+- The results JSON has the shape of `benchmark/data/*.json`, though its latencies are
+  measured on the card, so unlike the VM's they include host↔accelerator IO.
+  `Ok` adds a `hardware` object, and an entry may also be `{"CompileError": msg}` (doesn't compile with
+  this SDK), `{"RunError": msg}` (both of its runs failed on the card) or
+  `{"Skipped": reason}` (an old `vollo-example` lacking an option, or a run after
+  an earlier one timed out). When only one of the raw and spaced runs
+  failed, the entry is still `Ok`: that run's latency is `null` and its side of
+  `hardware` is `{"RunError": msg}`. Sizes excluded by `--skip` are omitted.
 
 ## Writing a model for Vollo
 
