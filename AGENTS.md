@@ -40,8 +40,8 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
-  fpga.py        `fpga-compile` / `fpga-collect` (+ `fpga-config`, `fpga-hw-config`,
-                 `fpga-check-json`): the hardware path of scripts/fpga-benchmark.sh
+  fpga.py        `python -m vollo_model_zoo.fpga {compile,collect,config}`: the
+                 hardware path of scripts/fpga-benchmark.sh
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
@@ -56,7 +56,7 @@ tests/
     test_<model>.py  a model against its reference implementation
   benchmark/         the benchmark tooling
   test_catalog.py    the model file contract
-  test_fpga.py       `fpga-compile`, `fpga-collect` and the card's config
+  test_fpga.py       `fpga.py`'s `compile`, `collect` and the card's config
                      detection, without a card
 ```
 
@@ -86,7 +86,13 @@ tests/
   shares doesn't tell the lines apart, and neither does a value derived from the
   config (a head-partition count), since a plot covers one config.
 - Tools outside the repo use `catalog.listing()` and `catalog.build()`; keep
-  their signatures.
+  their signatures. `build`'s `config` is a zoo config's name or a
+  `vollo_compiler.Config`; `fpga.py` passes the card's hw config, so a size is
+  shaped for the cores it is compiled for.
+- `vm.runs_on` and `vm.in_sweep` (whether a size is swept: `runs_on` allows it
+  and it isn't `_experimental` unless `sweep_experimental` is set) take a zoo
+  config's name or a `vc.Config`; `fpga.py` checks them against a card's hw
+  config.
 - Tests import a hyphenated model file with `importlib.import_module`.
 
 ## Running against a different Vollo SDK
@@ -128,11 +134,11 @@ uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vol
 `source $VOLLO_SDK/setup.sh && scripts/fpga-benchmark.sh` runs, as the VM
 benchmarks do, every model (experimental ones included) at every size but the
 `_experimental` ones on a card. **The SDK is the only input**: the zoo config
-(V80, IA-420f, ...) is read off the card's hw config by `fpga-config`, and
+(V80, IA-420f, ...) is read off the card's hw config by `fpga.py config`, and
 `--out` defaults to `<workdir>/results.json`. It never guesses: a card matching
 no zoo config (or several) is a setup error, resolved with `--config`.
 
-It needs `uv`, `make`, `timeout` and a C compiler. It uses public SDK
+It needs `uv`, `make`, `timeout`, `jq` and a C compiler. It uses public SDK
 features only: the wheels, `vollo-example` built from `$VOLLO_SDK/example`, and
 `vollo-tool read-hw-config`. Options
 (`--config`, `--device`, `--skip <model>|<model>-<size>` (repeatable), `--out`,
@@ -140,25 +146,37 @@ features only: the wheels, `vollo-example` built from `$VOLLO_SDK/example`, and
 
 - The checkout may be read-only: the project is copied to `<workdir>/zoo` and
   the venv, example build and programs all live in the workdir, which defaults
-  to `${XDG_CACHE_HOME:-~/.cache}/vollo-model-zoo/fpga-benchmark`.
+  to `${XDG_CACHE_HOME:-~/.cache}/vollo-model-zoo/fpga-benchmark`. The script
+  deletes and rewrites `zoo/`, `programs/` and `runs/` there, so it refuses a
+  non-empty workdir it didn't make (it leaves a `.fpga-benchmark-workdir` marker).
 - `vollo_model_zoo/fpga.py` saves programs, which the VM path never does:
-  `fpga-compile` compiles each size for the card's hw config and `program.save()`s
-  it; `fpga-collect` assembles the results JSON. Both use the public API only, so
-  they work against released SDKs.
-- Exit codes: `0` no compiled program failed on the card (runs skipped for an
-  old `vollo-example` included); `1` a compiled program failed on the card; `2`
-  nothing compiled; `64` setup error. The JSON is written for 0, 1 and 2.
+  its `compile` command compiles each size for the card's hw config (leaving out
+  sizes needing a feature the card lacks) and `program.save()`s it; `collect`
+  assembles the results JSON. Both use the public API only, so they work
+  against released SDKs. `vm.compile_instance` / `vm.program_results` are the
+  compile and the results `vollo_info` does, split so a program can be saved.
+- Exit codes: `0` no compiled program failed on the card; `1` a compiled
+  program failed on the card, i.e. the JSON has a `RunError`; `2` nothing
+  compiled; `64` setup error. The JSON is written for 0, 1 and 2.
 - `--skip` excludes a model or a size from the run; the zoo keeps no list of
   exclusions of its own. A `--skip` naming no model or size is a setup error,
   so a typo can't silently run something the caller meant to exclude.
 - The results JSON has the shape of `benchmark/data/*.json`, though its latencies are
   measured on the card, so unlike the VM's they include host↔accelerator IO.
-  `Ok` adds a `hardware` object, and an entry may also be `{"CompileError": msg}` (doesn't compile with
-  this SDK), `{"RunError": msg}` (both of its runs failed on the card) or
-  `{"Skipped": reason}` (an old `vollo-example` lacking an option, or a run after
-  an earlier one timed out). When only one of the raw and spaced runs
-  failed, the entry is still `Ok`: that run's latency is `null` and its side of
-  `hardware` is `{"RunError": msg}`. Sizes excluded by `--skip` are omitted.
+  Hence its config is the zoo's suffixed with `-FPGA` (`V80-FPGA`,
+  `benchmark/parse.py`'s `FPGA_SUFFIX`), which `report` and the website keep
+  apart from the VM's.
+  `Ok` adds a `hardware` object (`contiguous` and `spaced` run stats). Failures
+  are recorded the way the VM records them (`AllocationError`, `SaveError`,
+  `ValueError`), and an entry may also be `{"CompileError": msg}` (any other
+  exception compiling with this SDK), `{"RunError": msg}` (both of its runs
+  failed on the card; a run whose `vollo-example` output lacks a number
+  `collect` reads, or has one that isn't finite and positive, counts as failed)
+  or `{"Skipped": reason}` (not run, after an earlier run timed out). When only
+  one of the contiguous and spaced runs failed, the entry is still `Ok`:
+  that run's latency is `null` and its side of `hardware` is `{"RunError": msg}`.
+  Sizes excluded by `--skip` are omitted. The card's hw config is written once,
+  next to the results, as `<out without .json>.hw_config.json`.
 
 ## Writing a model for Vollo
 
