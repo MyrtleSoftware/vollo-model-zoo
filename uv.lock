@@ -1639,10 +1639,10 @@ wheels = [
 
 [[package]]
 name = "vollo-compiler"
-version = "30.1.1"
+version = "30.2.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/56/4f62139a3a21d2737bdfbcac629e711332ad61947dbe47d42e2d618909ae/vollo_compiler-30.1.1-cp37-abi3-manylinux2014_x86_64.whl", hash = "sha256:a783f85f6fbc7adb00e15c97e6b10b9c1d5e250bd5bb98ddeb1778d1930e9f8b", size = 4580779, upload-time = "2026-11-20T15:39:22.585Z" },
+    { url = "https://files.pythonhosted.org/packages/79/cc/986b6b29b68eb232071d0f9eb0ef8536090967657ca1c9ae848e5a24beb4/vollo_compiler-30.2.0-cp37-abi3-manylinux2014_x86_64.whl", hash = "sha256:7ce1fad02274fe06489e22ce3543f83b6e544242651199b402cbfa2cca338198", size = 4599532, upload-time = "2026-11-25T13:32:13.346Z" },
 ]
 
 [[package]]
@@ -1709,7 +1709,7 @@ test = [
 
 [[package]]
 name = "vollo-torch"
-version = "30.1.1"
+version = "30.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -1717,5 +1717,5 @@ dependencies = [
     { name = "vollo-compiler" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3a/6e/b432339e6b5b053d7855b3ce87ceb8df058aa0896a7023ca5dd1e392c51b/vollo_torch-30.1.1-py3-none-any.whl", hash = "sha256:6b96e973809c7336acc84f25afa53960035f097147105cfafedcf8c39c9d3bb1", size = 43763, upload-time = "2026-11-20T15:39:25.859Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/c5/c33506046b6bc58822bef05c3215588df7a9e306994c24e5a906f1ea9c5c/vollo_torch-30.2.0-py3-none-any.whl", hash = "sha256:1dfdf4d85ae019e6cf8a45b76074d5950ea1d0f487df501ec593874d59ceac3e", size = 43765, upload-time = "2026-11-25T13:32:17.005Z" },
 ]
