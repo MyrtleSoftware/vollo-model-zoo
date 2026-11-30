@@ -2,7 +2,8 @@
 # Runs the zoo on a Vollo card and writes a results JSON in the shape of
 # benchmarks/*.json. The only input is a sourced SDK (`source $VOLLO_SDK/setup.sh`);
 # the zoo config is read off the card. Tools: `uv`, `make`, `timeout`, `jq` and
-# a C compiler (`cc`). The checkout may be read-only: the project is copied into the
+# a C compiler (`cc`). The SDK must be a version pyproject.toml accepts, or it
+# is a setup error. The checkout may be read-only: the project is copied into the
 # work directory and everything is built there.
 #
 # As the VM benchmarks, every model runs, experimental ones included, at every
@@ -102,10 +103,14 @@ unset VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
 # run CMD...: a command of the project environment (never re-syncs it).
 run() { uv run --no-sync "$@"; }
 uv sync --frozen --no-dev || die "uv sync failed (Python >= 3.13 is provided by uv)"
+# With the project's requirements, so an SDK outside the versions pyproject.toml
+# accepts (its floors, see "Minimum versions" in AGENTS.md) is refused here.
 uv pip install --find-links "$VOLLO_SDK/python" \
   --reinstall-package vollo-compiler --reinstall-package vollo-torch \
-  "vollo-compiler==$VER" "vollo-torch==$VER" \
-  || die "the wheels of SDK $VER don't install; the zoo can't compile for it"
+  -r pyproject.toml "vollo-compiler==$VER" "vollo-torch==$VER" \
+  || die "SDK $VER doesn't install alongside the zoo's requirements" \
+    "($(grep -oE '"vollo-(compiler|torch)[^"]*"' pyproject.toml | tr -d '"' | paste -sd' '));" \
+    "see uv's error above"
 for package in vollo-compiler vollo-torch; do
   INSTALLED=$(run python -c \
     "import importlib.metadata as m; print(m.version('$package'))") || die "can't import $package"
