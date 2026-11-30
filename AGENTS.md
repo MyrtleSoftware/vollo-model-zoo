@@ -136,7 +136,10 @@ benchmarks do, every model (experimental ones included) at every size but the
 `_experimental` ones on a card. **The SDK is the only input**: the zoo config
 (V80, IA-420f, ...) is read off the card's hw config by `fpga.py config`, and
 `--out` defaults to `<workdir>/results.json`. It never guesses: a card matching
-no zoo config (or several) is a setup error, resolved with `--config`.
+no zoo config (or several) is a setup error, resolved with `--config`. So is
+an SDK below the floors in `pyproject.toml` (see
+[Minimum versions](#minimum-versions)): its wheels are installed together with
+the project's requirements, so uv refuses one the zoo doesn't accept.
 
 It needs `uv`, `make`, `timeout`, `jq` and a C compiler. It uses public SDK
 features only: the wheels, `vollo-example` built from `$VOLLO_SDK/example`, and
