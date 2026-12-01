@@ -9,8 +9,6 @@ method = "merge"
 # the label which will make Myrtiak try to merge the PR via queue
 automerge_label = "ready-for-merge"
 
-blocking_labels = ["WIP", "no-ci"]
-
 # don't allow PRs with merge commits in their history to be merged
 block_on_merge_commits = true
 
