@@ -3,8 +3,9 @@ from pathlib import Path
 
 from beartype import beartype
 
-# Appended to the zoo config's name in card results (`fpga.py`), so `plot` and
-# `report` keep them apart from the VM's (`V80` vs `V80-FPGA`).
+# Appended to the zoo config's name so `plot` and `report` keep them apart from
+# the VM's (`V80-VM` vs `V80-FPGA`).
+VM_SUFFIX = "-VM"
 FPGA_SUFFIX = "-FPGA"
 
 
@@ -60,5 +61,9 @@ def _iter_results(data: dict):
     for version, models in data.items():
         for model, configs in models.items():
             for config, results in configs.items():
+                # VM results are stored under the plain name, as in every past
+                # benchmark file; the suffix is added only on reading.
+                if not config.endswith(FPGA_SUFFIX):
+                    config += VM_SUFFIX
                 for res in results:
                     yield version, model, config, res
