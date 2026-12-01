@@ -38,6 +38,12 @@ Models in the zoo include:
 | **Retention**         | [RetNet](#retnet-multi-scale-retention)               | [`multiscale-retention.py`](./vollo_model_zoo/models/multiscale-retention.py)                                                                         |
 |                       | [YOCO gated retention](#yoco-gated-retention)         | [`yoco-gated-retention.py`](./vollo_model_zoo/models/yoco-gated-retention.py)                                                                         |
 |                       | [Lightning Attention](#lightning-attention)           | [`lightning-attn.py`](./vollo_model_zoo/models/lightning-attn.py)                                                                                     |
+| **RWKV**              | [RWKV-6](#rwkv-6)                                     | [`rwkv6.py`](./vollo_model_zoo/models/rwkv6.py)                                                                                                       |
+|                       | [RWKV-7](#rwkv-7)                                     | [`rwkv7.py`](./vollo_model_zoo/models/rwkv7.py)                                                                                                       |
+| **HGRN**              | [HGRN](#hgrn)                                         | [`hgrn.py`](./vollo_model_zoo/models/hgrn.py)                                                                                                         |
+|                       | [HGRN2](#hgrn2)                                       | [`hgrn2.py`](./vollo_model_zoo/models/hgrn2.py)                                                                                                       |
+| **Slot memory**       | [ABC](#abc)                                           | [`abc.py`](./vollo_model_zoo/models/abc.py)                                                                                                           |
+|                       | [Gated Slot Attention](#gated-slot-attention-gsa)     | [`gsa.py`](./vollo_model_zoo/models/gsa.py)                                                                                                           |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
@@ -713,6 +719,120 @@ with.
 
 Keep the default `fp32=True` for this model: in `bf16`, the slowest head's decay
 rounds to 1 from halfway through the layers on.
+
+### RWKV-6
+
+Code/model: [`rwkv6.py`](./vollo_model_zoo/models/rwkv6.py)
+([FLA port](#fla-ports))
+
+[RWKV-6 ("Finch")](https://arxiv.org/abs/2404.05892) is a linear-attention RNN
+with a matrix-valued state per head. Each step decays every key lane of the
+state by its own data-dependent amount and writes the outer product of key and
+value. The output reads the state as it was before the update, plus a learned
+"bonus" for the current token. Each projection sees its own data-dependent mix
+of the current and previous token, the "token shift". The file ports FLA's
+time-mixing layer.
+
+The token shift is a parameterless `Scan` whose state is just the previous
+token. FLA's output GroupNorm is unsupported as such, so each head's values are
+centred before they are written to the state, and the GroupNorm becomes an
+RMSNorm.
+
+### RWKV-7
+
+Code/model: [`rwkv7.py`](./vollo_model_zoo/models/rwkv7.py)
+([FLA port](#fla-ports))
+
+[RWKV-7 ("Goose")](https://arxiv.org/abs/2503.14456) updates its state with a
+diagonal-plus-low-rank delta rule. Each step, each head's state is decayed per
+key channel, partly erased along a normalised key by an amount the input
+chooses, and then written with `k v^T`. The output is a per-head GroupNorm of
+the read, plus a "bonus" for the current token.
+
+The token shift and GroupNorm are handled as in [RWKV-6](#rwkv-6). The file adds
+a `key_dim` argument to set the key width independently of `hidden_size`; left
+unset, the layer is FLA's.
+
+Every layer after the first blends its values towards the first layer's,
+`v_first`, which FLA's `layer_idx` switches on. `forward` keeps the zoo's one
+input, so a stack calls `forward_with_v_first`, which takes and returns
+`v_first`, as the file's two-layer size does.
+
+### HGRN
+
+Code/model: [`hgrn.py`](./vollo_model_zoo/models/hgrn.py)
+([FLA port](#fla-ports))
+
+[HGRN](https://arxiv.org/abs/2311.04823) (Hierarchically Gated Recurrent Neural
+Network) is the simplest of the gated linear RNNs: no heads and no matrix state,
+just one forget gate per channel, `h = a h + (1 - a) silu(i)` with
+`a = sigmoid(f)`. The recurrence is element-wise, so the cost per token is
+dominated by the projections.
+
+It is the simplest use of the scan API on a vector state, like
+[S3/S4/S5](#s3s4s5), and needs neither dynamic weights nor `head_partitions`.
+The step is written in the equal form `h + sigmoid(-f) (silu(i) - h)`:
+`sigmoid(-f)` keeps its relative precision in `bf16` for a slow decay, where `a`
+itself would round to 1.
+
+What makes HGRN hierarchical is a lower bound on each layer's forget gate that
+rises with depth, so deeper layers remember longer. FLA passes the bound to the
+layer's `forward`; here `lower_bound` is a constructor argument, as it is
+constant once trained, and the docstring shows how to compute it from FLA's
+model.
+
+### HGRN2
+
+Code/model: [`hgrn2.py`](./vollo_model_zoo/models/hgrn2.py)
+([FLA port](#fla-ports))
+
+[HGRN2](https://arxiv.org/abs/2404.07904) expands [HGRN](#hgrn)'s state to a
+matrix per head. The forget gate `f` does double duty, as a per-lane log-decay
+`g = logsigmoid(f)` and as the key `k = 1 - sigmoid(f)`, so there is no separate
+key projection: `S = diag(exp(g)) S + k i^T`, read as `S^T q`.
+
+As in HGRN, the step avoids forming the decay where it would lose precision:
+the key is `sigmoid(-f)` and the update is `S + k (i^T - S)`, equal to FLA's
+with no `logsigmoid` or exponential.
+
+The file adds a `head_dim` argument to set the head width independently of
+`hidden_size / num_heads`; left unset, the layer is FLA's. As in HGRN,
+`lower_bound` is a constructor argument.
+
+### ABC
+
+Code/model: [`abc.py`](./vollo_model_zoo/models/abc.py)
+([FLA port](#fla-ports))
+
+[ABC](https://arxiv.org/abs/2110.02488) (Attention with Bounded-memory Control)
+is the predecessor of [Gated Slot Attention](#gated-slot-attention-gsa). Each
+head writes into a fixed number of learned memory slots instead of a growing KV
+cache. Two memories are chained: a key memory that the query reads through a
+softmax over the slots, and a value memory that the resulting slot weights
+read. How much of each token a slot takes is a softmax over time of the slot
+logits.
+
+FLA computes that softmax over time with a running `logaddexp`, which Vollo
+does not support. The file instead holds the memories unnormalised, with a
+running normaliser per slot, as an online softmax does. RoPE is carried as a
+phasor state, as in [RetNet](#retnet-multi-scale-retention), so the file also
+shows several states in one `Scan`.
+
+### Gated Slot Attention (GSA)
+
+Code/model: [`gsa.py`](./vollo_model_zoo/models/gsa.py)
+([FLA port](#fla-ports))
+
+[Gated Slot Attention](https://arxiv.org/abs/2409.07146) is built from two gated
+linear-attention memories in series. Each head has a fixed number of memory
+slots: a key memory maps keys to slots, a softmax over the slots picks which
+slots to read, and a value memory maps those slots to values. Both memories
+share one learned forget gate per slot. The softmax makes the read sharper than
+plain linear attention while keeping a fixed-size state.
+
+The file shows two recurrent states in one `Scan` and a softmax inside the
+recurrence. It adds a `head_dim` argument to set the head width independently
+of `hidden_size`; left unset, the layer is FLA's.
 
 ## FLA ports
 
