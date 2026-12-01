@@ -129,6 +129,21 @@ def _provides(config: str, requirements: dict) -> bool:
 
 
 @beartype
+def _too_small(error: RuntimeError) -> AllocationError:
+    """
+    A config's limit on distinct activation functions is a resource limit, like
+    running out of RAM, but the compiler raises it as a bare RuntimeError.
+    Return it as an AllocationError, so a sweep lists the board as too small
+    instead of stopping; any other RuntimeError is re-raised.
+
+    TODO: drop once the compiler raises an AllocationError for this itself.
+    """
+    if "Number of activation functions required" in str(error):
+        return AllocationError(str(error))
+    raise error
+
+
+@beartype
 def vollo_info(
     model: torch.nn.Module,
     x: torch.Tensor,
@@ -163,6 +178,8 @@ def vollo_info(
         )
     except (AllocationError, SaveError, ValueError) as e:
         return e
+    except RuntimeError as e:
+        return _too_small(e)
 
     latency_fast = p.compute_duration_per_inference_us(spaced=True)
     latency_slow = p.compute_duration_per_inference_us(spaced=False)
@@ -209,6 +226,8 @@ def vollo_multi_model_info(
         program.pack()
     except (AllocationError, SaveError, ValueError) as error:
         return [error]
+    except RuntimeError as error:
+        return [_too_small(error)]
 
     results = []
     for model_index, entry in enumerate(entries):
