@@ -34,13 +34,12 @@ plain `uv run` never uninstalls a group, but a plain `uv sync` does.
 uv run zoo <model>                 # latency table for one model (default config: V80)
 uv run zoo <model> --config V80LL  # pick a hardware config
 uv run zoo <model> --markdown      # the table as markdown, to paste into an issue/PR
-uv run zoo <model> -j              # machine-readable JSON
+uv run zoo <model> -j              # machine-readable JSON, failed sizes included
+uv run zoo <model> --experimental  # experimental models and sizes need this flag
 uv run zoo --help                  # list all models + configs
-uv run zoo moe --experimental      # experimental models need this flag
 
 uv run pytest                      # full suite; slow — dominated by model x config
 uv run pytest -k "test_models and mamba2"   # scope it while iterating
-uv run pytest tests/test_gru.py
 
 uv run pre-commit install          # once; hooks = ruff check, ruff format, codespell
 uv run pre-commit run --all-files  # lint
@@ -83,25 +82,18 @@ or build an unreleased SDK from a myrtlepkgs checkout (Myrtle devs):
 nix-build ~/myrtlepkgs -A vollo2.release.vollo-sdk-release --out-link /tmp/vollo-sdk-release
 ```
 
-Either tree holds:
-
-- `python/` — the `vollo_compiler` / `vollo_torch` wheels this repo needs, plus
-  an unused `vollo_rt`.
-- `CHANGELOG.md` — first stop when a latency or compile behaviour changes.
-- `docs/mdbook/src/*.md` — that build's docs.
-
-Install from it:
+Either tree holds `python/` (the wheels), `CHANGELOG.md` (first stop when a
+latency or compile behaviour changes) and `docs/mdbook/src/*.md` (that build's
+docs). Install from it:
 
 ```fish
-set -x SDK /tmp/vollo-sdk-release/vollo-sdk-29.0.0   # adjust path and version
+set -x SDK /tmp/vollo-sdk-release/vollo-sdk-<version>
 
 uv pip install --find-links $SDK/python \
   --reinstall-package vollo-compiler --reinstall-package vollo-torch \
-  vollo-compiler==29.0.0 vollo-torch==29.0.0
+  vollo-compiler==<version> vollo-torch==<version>
 
 uv run --no-sync zoo mlp
-uv run --no-sync pytest -k "test_models and mlp"
-
 uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vollo-compiler'))"
 ```
 
@@ -110,31 +102,25 @@ Two things there are load-bearing:
 - **`--no-sync`**: a plain `uv run` re-syncs from `uv.lock` and silently
   reinstalls the pinned version, so results would come from the old compiler with
   no warning. Hence the last line, to confirm what you measured.
-- **The `==<version>` pin**: `UV_FIND_LINKS` / `--find-links` are _additive_ to
-  PyPI, so an unpinned re-resolve still prefers the newest PyPI release over the
-  wheels you pointed at.
+- **The `==<version>` pin**: `--find-links` is _additive_ to PyPI, so an
+  unpinned re-resolve still prefers the newest PyPI release over the wheels you
+  pointed at.
 
-### How CI does it instead
+CI needs none of that, because released wheels are on PyPI: the weekly
+`update_benchmarks.yml` moves the lock (`uv lock --upgrade-package ...`),
+syncs the `benchmarks` group and opens a PR, on which `ci.yml` runs the suite against the new SDK. A red run
+there is the regression signal, and merging the lock is what gives `uv run zoo`
+users the new compiler.
 
-`update_benchmarks.yml` needs none of that, because released wheels are on PyPI:
-it moves the lock (`uv lock --upgrade-package vollo-compiler --upgrade-package
-vollo-torch`) and lets a normal `uv sync --group benchmarks` follow.
-
-- The **lock file is part of the PR**, so merging it is what gives `uv run zoo`
-  users the new compiler — and `ci.yml` runs the suite against the new SDK on
-  that PR, so a red run there is the regression signal.
-- A PR appears for either of two independent reasons: a new SDK on PyPI (the
-  lock moves) or a zoo version bump (the benchmark file name is new). The
-  benchmark run is gated on the file name, so a lock-only PR carries no numbers.
-- The weekly workflow never touches the floors in `pyproject.toml`: it moves the
-  lock, and the minimum CI leg ignores the lock's direct versions, so a
-  lock-only PR leaves that leg's result as it was.
+The weekly workflow never touches the floors in `pyproject.toml`: the minimum
+CI leg ignores the lock's direct versions, so a lock-only PR leaves that leg's
+result as it was.
 
 ### Minimum versions
 
 Every direct dependency in `pyproject.toml`, the Vollo SDK included, has a
 `>=` floor, and `ci.yml`'s `minimum` leg runs the suite with all of them at
-it, reproduce locally:
+it. Reproduce it locally:
 
 ```fish
 set -x UV_RESOLUTION lowest-direct
@@ -143,33 +129,30 @@ uv lock && uv sync --all-groups && uv run pytest
 
 - **Raise a floor in the PR that needs it** — a model using a compiler feature
   from a newer SDK, say. Raise `vollo-compiler` and `vollo-torch` together.
-- Every dependency needs a floor, not just Vollo's
+- Every dependency needs a floor, not just Vollo's.
 - Floors are a support claim: the benchmarks only ever measure the locked SDK.
   Changing a floor alone needs no zoo version bump, but commit its `uv.lock`
   re-lock.
 
 ## Bump the zoo version when you change what is measured
 
-A latency is a function of the compiler _and_ the zoo code, so a run is
-identified by both, as a PEP 440 version `<vollo>+zoo.<zoo>`
-(`vollo_model_zoo/version.py`) — the JSON filename and its top-level key:
+A latency is a function of the compiler _and_ the zoo code, so a benchmark run
+is identified by both, as `<vollo>+zoo.<zoo>` (`vollo_model_zoo/version.py`):
 
 ```text
-benchmarks/vollo_28.1.0+zoo.0.2.0.json   # {"28.1.0+zoo.0.2.0": {model: {config: [...]}}}
+benchmarks/vollo_28.1.0+zoo.0.2.0.json
 ```
 
 **The zoo version is `[project] version` in `pyproject.toml`, and nothing bumps
-it for you** — `update_benchmarks.yml` skips when that filename exists, so an
-unbumped version means your change is never measured. A minor bump; the number
-carries no compatibility promise.
+it for you.** `update_benchmarks.yml` skips the benchmark run when that filename
+exists, so an unbumped version means your change is never measured.
 
-- **Bump** for any change under `models/` that moves a number (architecture, a
-  size in `SIZES`, a constructor default), or to `vm.py`, which sets the compile
-  options every model is measured with. Commit the `uv.lock` re-lock with it.
-- **Don't** for README prose, tests or the reporting tooling — that spends a
-  benchmark run reproducing numbers we have.
-- **Don't** for the weekly SDK lock bump: the SDK version is already the other
-  half of the identity.
+- **Bump** (minor) for any change that moves a number: anything under `models/`
+  (architecture, a size in `SIZES`, a constructor default), or `vm.py`, which
+  sets the compile options every model is measured with. Commit the `uv.lock`
+  re-lock with it.
+- **Don't** for README prose, tests or the reporting tooling, nor for the weekly
+  SDK lock bump — the SDK version is already the other half of the identity.
 
 Only the latest SDK is re-measured, so a new point lands beside the old ones
 rather than replacing them.
@@ -179,15 +162,13 @@ rather than replacing them.
 ```text
 vollo_model_zoo/
   models/*.py     one file per model — the actual content of the zoo
-  vm.py           compile + measure harness (vollo_info, CONFIGS, Result types)
+  vm.py           compile + measure harness
   catalog.py      every model's SIZES as data, without importing torch; builds one size
-  zoo.py          `zoo` CLI: run one model, print a table (`--markdown`) or JSON
-  benchmark.py \
-  parse.py       | CI latency-history tooling feeding benchmarks/ and plots/;
-  plot.py        | generated by the weekly workflow, not part of model
-  report.py    /  development.
-  version.py      what identifies a benchmark run (see above)
-benchmarks/, plots/  generated latency history; do not hand-edit
+  zoo.py          `zoo` CLI: run one model, print a table or JSON
+  benchmark.py, parse.py, plot.py, report.py, version.py
+                  latency-history tooling behind benchmarks/ and plots/
+benchmarks/, plots/  generated by the weekly workflow; do not hand-edit
+tests/            see "Tests"
 .github/workflows ci.yml (lock check + lint + tests, locked and minimum), update_benchmarks.yml (weekly PR)
 ```
 
@@ -198,7 +179,7 @@ Each file must be self-contained, copy-pasteable, and must not import
 `vollo_model_zoo` at all. Hard rule — it is what makes the zoo useful to
 customers, and `test_catalog.py` checks it. `nano-llm.py` is the one exception,
 building on its sibling `mamba2.py`. `mlp.py` is the minimal example,
-`mamba2.py` the involved one:
+`gated-deltanet.py` the involved one:
 
 ```python
 # /// script                     # PEP 723: what `uv run <file>` installs
@@ -210,79 +191,80 @@ class MyModel(nn.Module):        # public, plain PyTorch, @beartype'd __init__
     ...                          # helper submodules are _private
 
 @beartype
-def instance(<hyperparams>, config: vollo_compiler.Config) -> dict:  # one size, as vollo_info's arguments
+def instance(<hyperparams>, config: vollo_compiler.Config) -> dict:  # builds one size
     input = torch.randn(...)                    # a representative single-batch input
     model = MyModel(...)
     return dict(
         model=model, x=input,
         time_axis=<int | None>,
         meta=dict(...),        # hyperparams shown in the CLI table / benchmark metadata
-    )
+    )                          # i.e. vm.vollo_info's arguments
 
-SIZES = [dict(...), dict(...)]                 # size sweep, smallest first; plain data
+SIZES = [dict(...), dict(...)]                 # size sweep; plain data
 
 if __name__ == "__main__":       # standalone only; the zoo never runs this
     ...                          # mlp.py's (rnnt.py's for multi-model), verbatim; tested
 ```
 
-Discovery is by filename: `catalog.models()` lists `models/*.py` not starting
-with `__`, and `vm.get_results()` `importlib`-imports it and compiles each size
-`vm.sweep(SIZES, config)` allows, as built by `instance`. Hence:
+The zoo finds a model by filename and compiles each of its `SIZES` as built by
+`instance` (`vm.get_results`). Hence:
 
 - The **filename is the CLI model name** (`mlp-res-rms.py` → `uv run zoo mlp-res-rms`).
+  Hyphenated files are importable only via `importlib.import_module`, which
+  tests must use for them.
 - `instance` gets the config as a `vollo_compiler.Config`, so a file can read
-  e.g. `config.num_cores` (`mamba2.py`, `swa.py`) without the zoo's `CONFIGS`.
+  e.g. `config.num_cores` without the zoo's `CONFIGS`. Its dict may also set
+  `vollo_info`'s other options, such as `allow_dynamic_weights` and
+  `quick_compile`.
 - The `__main__` block is a copy of the zoo's compile path, not a call into it:
   keep it to the plain compiler API, and in step with `vm.vollo_info`'s options.
-- Hyphenated files are importable only via `importlib.import_module`, which tests
-  must use for them.
+- A multi-model file's `instance` returns `dict(entries=[...])` instead, each
+  entry a plain dict of `vm.MultiModelEntry`'s fields (`rnnt.py`).
 
-`SIZES` is **data**: `catalog.py` reads it from the file's source without
-importing it, so tools can list every size without torch or the SDK
-(`uv run python -m vollo_model_zoo.catalog` prints them all as JSON) and then build one
-at a time with `catalog.build(model, name, config)`. So:
+### `SIZES` is data
+
+`catalog.py` reads `SIZES` from the file's source without importing it, so tools
+can list every size without torch or the SDK
+(`uv run python -m vollo_model_zoo.catalog`) and build one at a time with
+`catalog.build(model, name, config)`. So:
 
 - `SIZES` is one top-level assignment of literals, arithmetic and comprehensions
   (`[128] * 3`, `32 * 6 * 4`). It may call `dict`, `list`, `range` and `tuple`,
-  but use nothing defined in the file, which is why `mlp-res-rms.py` spells out
-  its activations.
+  but use nothing defined in the file.
 - A size's name comes from its arguments in the order they are written
   (`num_layers2-hidden_features512`), so changing an argument, reordering them
   or spelling out a default renames the size for anything that tracks it by
   name.
-- What a size needs is part of its data, as `_`-prefixed keys that `sweep`
-  drops from `instance`'s arguments: `_features=["fp8"]` (`rnnt.py`) for what
-  the config must provide, and `_experimental="why"` (`nano-llm.py`) for a size
-  swept only on request. The zoo filters sizes on nothing else, so the catalog
-  lists exactly what it runs.
+- `_`-prefixed keys are not arguments but say when the size is swept:
+  `_features=["fp8"]` for what the config must provide (`rnnt.py`), and
+  `_experimental="why"` for a size swept only on request (`nano-llm.py`).
 - A model that isn't yet supported says why in a top-level
-  `EXPERIMENTAL = "..."` (`moe.py`), also plain data, and `zoo` runs it only
-  with `--experimental`. See `catalog.py` for how that differs from an
-  experimental size.
-- Tools outside the zoo may use only `catalog.listing()` (which
-  `python -m vollo_model_zoo.catalog` prints) and `catalog.build`; keep those
-  stable. The rest of `catalog.py` is the zoo's own.
-- A multi-model file's `instance` returns `dict(entries=[...])`, the arguments
-  of `vollo_multi_model_info`, which the zoo calls instead (`rnnt.py`); each
-  entry is a plain dict of `vm.MultiModelEntry`'s fields.
+  `EXPERIMENTAL = "..."` (`moe.py`), and `zoo` runs it only with
+  `--experimental`. It is still benchmarked and tested; an experimental _size_
+  is tested but never benchmarked. `catalog.py`'s docstring has the distinction.
+- Tools outside the zoo may use only `catalog.listing()` and `catalog.build`;
+  keep those stable.
 
-`tests/test_models.py` enforces on every model:
+### What `tests/test_models.py` enforces
 
-- At least one yielded `Ok` result. The one exception: a smaller board on
-  which every size hits the activation-function limit `vm._too_small`
-  converts is skipped.
+On every model, on every config:
+
+- At least one size compiles. The one exception: a smaller board on which
+  every size hits the activation-function limit `vm._too_small` converts
+  (`gsa`'s `expm1`) is skipped.
 - A sweep monotonic in `param_count` **or** `latency_spaced` — order `SIZES`
   accordingly. A multi-model file's entries are each checked as a sweep of
   their own.
-- At least one configuration in **0.95M–1.05M parameters**, the "baseline" size
-  models are compared at. Show the arithmetic in a comment, as `lstm.py` does.
-  A multi-model entry's `param_count` is its own model's, shared modules
-  included, so one entry must be in that range (`rnnt.py`'s encoder).
-- No `AllocationError`/`SaveError` on the `V80` or `V80LL` configs. Not
-  fitting the smaller boards (`IA-420f`, etc.) is tolerated and omitted.
-- **A `ValueError` fails on _every_ config**, small boards included (the `case _`
-  arm re-raises). `vollo_info` returns it as a value like the allocation errors,
-  but unlike "too big" it is never tolerated.
+- At least one size in **0.95M–1.05M parameters**, the "baseline" size models
+  are compared at. Show the arithmetic in a comment, as `lstm.py` does.
+- No `AllocationError`/`SaveError` on the `V80` or `V80LL` configs. Not fitting
+  the smaller boards is tolerated.
+- No `ValueError` on _any_ config: `vollo_info` returns it as a value like the
+  allocation errors, but unlike "too big" it is never tolerated.
+
+Not enforced, but required: **every model has a multi-layer size**, by
+convention the ~1M size stacked two deep (`layers=2`, a plain `nn.Sequential`,
+as `mamba1.py`), so the table shows what stacking costs.
 
 ## Vollo's execution model
 
@@ -294,15 +276,14 @@ at a time with `catalog.build(model, name, config)`. So:
 
 ### Streaming
 
-`vollo_info(..., time_axis=N)` runs `nnir.streaming_transform(N)`, turning a
-model written over a whole sequence into a **stateful program consuming one
-timestep per inference**. Pass the axis of `input` that is time; every zoo model
-does this, so use them to place a new one:
+`time_axis=N` runs `nnir.streaming_transform(N)`, turning a model written over a
+whole sequence into a **stateful program consuming one timestep per inference**.
+Pass the axis of `input` that is time:
 
-- `1` for `[B, T, F]`: `slp`, `mlp`, `mlp-res-rms`, `lstm`, `ffn-swiglu`, `moe`
-- `2` for conv models with `[B, C, T]`: `cnn`, `tcn`, `wavenet`, `mobilenet`
-- `0` for `[T, D]` step-style models: `gru`, `ssm`, `mamba1`, `mamba2`, `swa`
-- `None` for genuinely non-streaming models: `resmlp`, which annotates why
+- `1` for `[B, T, F]` (`mlp`, `lstm`)
+- `2` for conv models with `[B, C, T]` (`cnn`, `tcn`)
+- `0` for `[T, D]` step-style models (`gru`, and every FLA port)
+- `None` for a genuinely non-streaming model (`resmlp`)
 
 Two `vollo_torch` building blocks make a model streaming-transformable
 ([example-2-cnn](https://vollo.myrtle.ai/latest/example-2-cnn.html),
@@ -311,10 +292,10 @@ canonical write-ups):
 
 - **`PaddedConv1d`** replaces `torch.nn.Conv1d`, which the streaming transform
   cannot handle. It wants time rightmost — hence the `transpose` sandwiches in
-  `mamba1.py` / `mamba2.py`.
+  `mamba1.py`.
 - **`Scan`** wraps a `step` module the compiler recognises as a repeated
-  application (`gru`, `ssm`, `mamba1`, `mamba2`). Zoo convention: initial state is
-  an `nn.Buffer(..., persistent=False)` so `.to()` works without polluting the
+  application (`gru.py`). Zoo convention: initial state is an
+  `nn.Buffer(..., persistent=False)` so `.to()` works without polluting the
   state dict; multiple inputs/states go in as lists (`mamba2.py`).
   `torch.nn.LSTM` is supported natively and needs no `Scan`.
 
@@ -333,11 +314,11 @@ repo convention is carrying it into shape comments on every intermediate
 why a compile failed.
 
 `allow_dynamic_weights=True` unlocks the matmul cases the default contraction
-rule rejects, which is why the scan-based (`gru`, `ssm`, `mamba2`, `swa`) and
-large-linear (`resmlp`) models set it — `swa` is the clearest case, since
-without it both of its attention matmuls fail as "dynamic MatMul detected". The docs call it advanced, with
-"non-obvious performance characteristics" that _potentially_ cost latency and
-tensor RAM — so reach for it when a matmul won't compile, not to make one faster.
+rule rejects: a model that multiplies two activations, such as reading a matrix
+state (the FLA ports) or attention (`swa`), fails without it as "dynamic MatMul
+detected". The docs call it advanced, with "non-obvious performance
+characteristics" — so reach for it when a matmul won't compile, not to make one
+faster.
 
 ### Precision
 
@@ -353,80 +334,61 @@ authoritative page each:
 What that means here:
 
 - `vollo_torch.Fp32Activations()` keeps recurrent state accurate over long
-  sequences (`gru.py`'s `fp32`, `mamba2.py`'s `ssm_fp32`). Zoo convention: expose
-  it as a constructor flag and sweep both settings in `SIZES`, so the latency
-  cost is visible in the table.
-- `vollo_torch.Fp8Weights()` halves weight storage on the Versal boards.
+  sequences. Zoo convention: expose it as an `fp32` constructor flag and sweep
+  both settings in `SIZES`, so the latency cost is visible in the table.
+- `vollo_torch.Fp8Weights()` shrinks weight storage (`rnnt.py`). Only some
+  configs provide it, so such a size declares `_features=["fp8"]`.
 - Inputs/outputs are bf16 unless `to_nnir` gets `inputs_precisions` /
   `outputs_precisions` — `vollo_fn` in `tests/test_approx.py` is the one place
   here that does.
-- `gru.py` shows an accuracy trick (`sigmoid(-z)` over `1 - sigmoid(z)`);
-  `tests/test_approx.py` builds higher-precision primitives (Newton–Raphson
-  reciprocal) and measures their bit accuracy. Both repo-grown.
 
 ### Cost model
 
-- Configs are `<cores>×<block size>`: `c6b32` (V80, V80LL, IA-420f, NT400D11) is
-  6 cores of block size 32, `c3b64` (IA-840f) 3 of 64 — `Config.num_cores` and
-  `.block_size` confirm it. Work rounds up to whole blocks: a 385-feature MLP
-  costs the same as 400 and ~4.5% more cycles than 384, hence sweeps using sizes
-  like `32 * 6 * 4`.
-- The VM is a **near cycle-accurate** instruction-level simulation modelling
-  **no host↔accelerator IO**. The smallest zoo models compile to well under 1 µs
-  of compute, so for those **IO dominates end-to-end latency**; get IO figures
-  from [benchmark-io](https://vollo.myrtle.ai/latest/benchmark-io.html). Zoo
-  numbers are compute-only estimates for comparing models and shapes, never
-  end-to-end guarantees — `zoo.py`, `report.py` and `benchmarks/README.md` all
-  repeat that caveat in the same wording; keep it consistent.
-- Sanity-check a too-good VM estimate against real hardware:
-  [benchmark-mlp](https://vollo.myrtle.ai/latest/benchmark-mlp.html) /
-  [-cnn](https://vollo.myrtle.ai/latest/benchmark-cnn.html) /
-  [-lstm](https://vollo.myrtle.ai/latest/benchmark-lstm.html).
+- Configs are `<cores>×<block size>` (`Config.num_cores`, `.block_size`), and
+  work rounds up to whole blocks — hence sweeps using sizes like `32 * 6 * 4`.
+- `vollo_torch.CorePartition` pins part of a model to a core. Zoo convention:
+  `head_partitions` splits a layer's heads into one group per core
+  (`mamba2.py`).
+- The VM is a **near cycle-accurate** simulation modelling **no
+  host↔accelerator IO**, which dominates end-to-end latency for the smallest
+  models; get IO figures from
+  [benchmark-io](https://vollo.myrtle.ai/latest/benchmark-io.html). Zoo numbers
+  are compute-only estimates for comparing models and shapes, never end-to-end
+  guarantees — `zoo.py`, `report.py` and `benchmarks/README.md` repeat that
+  caveat in the same wording; keep it consistent.
+- `latency_spaced` is an isolated inference, `latency_contiguous` back-to-back.
+  An optimisation can move one and not the other, so look at both.
 - **Fusing is not always faster**: `ffn-swiglu.py` sweeps `fuse=True/False` to
-  show a GPU-style fused gate/value projection _slowing down_ a Vollo program.
-  Preserve that kind of pedagogical pairing.
-- `quick_compile=True` skips optimization passes to cut compile time (`mamba1`,
-  `mamba2`, `swa`); drop it when chasing the last few percent.
+  show a GPU-style fused projection _slowing down_ a Vollo program. Preserve
+  that kind of pedagogical pairing.
+- `quick_compile=True` skips optimization passes to cut compile time; drop it
+  when chasing the last few percent.
 
-## `vm.py` API
+## `vm.py`
 
-- `config_supports(config, feature) -> bool` probes `Config.features`, e.g.
-  `"fp8"`, which only the V80 family has. Gate a size needing a feature on it
-  with `_features` (`rnnt.py`, `stateless-rnnt.py` do, for their fp8 size): the
-  compiler rejects such a model with a bare `RuntimeError` that `vollo_info` does
-  _not_ catch, so the size has to be left out rather than reported as an error
-  value.
-- `runs_on(size, config) -> bool`: whether the config provides the size's
-  `_features`.
-- `sweep(sizes, config)` yields the sizes `runs_on` allows, as `instance`'s
-  arguments, leaving out the `_experimental` ones unless `sweep_experimental`
-  is set (see below).
-- `vollo_info(model, x, *, time_axis, config, meta=None, allow_dynamic_weights=False, quick_compile=False, allow_unserializable=False, boards=1) -> Result`
-  calls `model(x)` first (nicer errors), then `prepare_shape` → `to_nnir` →
-  optional `streaming_transform` → `to_program` → `pack()`. Returns `Ok` or a
-  caught `AllocationError | SaveError | ValueError`: compile failures are
-  _values_, so a sweep can report "too big" per size.
-- `Ok`: `config`, `param_count`, `cycle_count`, `latency_spaced`,
-  `latency_contiguous` (both `Microseconds`), `meta`. `latency_spaced` = isolated
-  inferences (`compute_duration_per_inference_us(spaced=True)`);
-  `latency_contiguous` = back-to-back. `meta` keys prefixed `_` are hidden from
-  the `zoo` table.
+The signatures are in the file; what is not obvious from them:
 
-Deliberately not exposed (use the compiler API directly): `program.metrics()`,
-`ProgramBuilder` for multi-model programs, `generate_state_reset=True`, and
-`program.save()`/`vollo-onnx`.
+- **Compile failures are values.** `vollo_info` returns `Ok` or a caught
+  `AllocationError | SaveError | ValueError`, so a sweep can report "too big"
+  per size.
+- **A missing config feature is not.** The compiler rejects, say, an fp8 model
+  on a config without fp8 with a bare `RuntimeError` that `vollo_info` does
+  _not_ catch, so such a size must be left out with `_features`, which `sweep`
+  honours.
+- **`boards=N`** compiles for N boards' worth of the config's cores as one
+  program, a stand-in for multi-board work (`nano-llm.py`'s experimental size).
+  Such a program can't be serialized, hence `allow_unserializable`.
+- `meta` keys prefixed `_` are hidden from the `zoo` table.
 
 ## Debugging a model: observing the NNIR
 
-Mostly for Myrtle devs. `vollo_info` returns a latency or an error, which is the
-wrong granularity when a model won't compile or is mysteriously slow. **Drop
-below the harness and print the NNIR** — the compiler's own view of your model.
+`vollo_info` returns a latency or an error, which is the wrong granularity when
+a model won't compile or is mysteriously slow. **Drop below the harness and
+print the NNIR** — the compiler's own view of your model.
 
-Note that **`zoo` hides failures**: `run_model` skips every non-`Ok` result, so a
-size that fails to compile silently vanishes from the table. Use `-j` to see it
-(`{"ValueError": "<message>"}`), or go manual. This runs as-is with
-`uv run python <file>`; swap in your model (hyphenated files need
-`importlib.import_module`):
+Note that **the `zoo` table hides failures**: a size that fails to compile
+silently vanishes from it. Use `-j` to see it (`{"ValueError": "<message>"}`),
+or go manual. This runs as-is with `uv run python <file>`; swap in your model:
 
 ```python
 import torch, vollo_compiler as vc, vollo_torch as vt
@@ -456,117 +418,79 @@ Id(2v2) - (relu) Clamp(min: 0, max: None, input: Id(1), activation_precision: Bf
 Use it to:
 
 - **Verify a precision context applied.** Wrapping a region in
-  `Fp32Activations()` flips its nodes' `activation_precision` to `F32` and leaves
-  the rest `Bf16` — the only reliable check that a `with` block covers the ops you
-  meant. A node inside the block that stays `Bf16` has no fp32 support, so read
-  the support table rather than arguing with the compiler.
+  `Fp32Activations()` flips its nodes' `activation_precision` to `F32`. A node
+  inside the block that stays `Bf16` has no fp32 support, so read the support
+  table rather than arguing with the compiler.
 - **Verify the streaming transform.** The time axis should disappear from every
-  shape (here `[1, 5, 64]` → `[1, 64]`); a shape keeping its time extent didn't
-  stream.
+  shape (here `[1, 5, 64]` → `[1, 64]`).
 - **See what your PyTorch lowered to.** Ops fuse and rename — `relu` becomes
-  `Clamp`, `nn.Linear` becomes `Linear` with the bias inlined. When the data
-  dimension complains about an op you didn't write, this is where you find it.
+  `Clamp`. When the data dimension complains about an op you didn't write, this
+  is where you find it.
 
 Two caveats:
 
 - The `vN` in `Id(0v2)` is a graph version that changes as the graph is
-  transformed (the same node is `Id(0v2)` before the streaming transform,
-  `Id(0v9)` after), so diff on structure and shapes, never ids.
-- `to_nnir` aggregates unsupported ops into one plain **`ValueError`** (not
-  `UnsupportedOperationError`) whose message names them (`unsupported function
-  'fft_fft': found 1`) — cross-reference against
-  [supported-models](https://vollo.myrtle.ai/latest/supported-models.html). This
-  is the error `vollo_info` returns as a value and `test_models.py` re-raises.
+  transformed, so diff on structure and shapes, never ids.
+- `to_nnir` aggregates unsupported ops into one plain **`ValueError`** whose
+  message names them (`unsupported function 'fft_fft': found 1`) —
+  cross-reference against
+  [supported-models](https://vollo.myrtle.ai/latest/supported-models.html).
 
 Two levels further out:
 
 - **The fx graph**, if `to_nnir` fails before producing anything. After
-  `prepare_shape`, `print(model.graph)` shows what it read, and every node carries
-  `tensor_meta` (shape, dtype, stride) plus the `vollo_fp32_activations` /
-  `vollo_fp8_weights` / `vollo_core_partition` keys the precision contexts set —
-  so you can confirm a context reached a node before NNIR exists. Use `.get()`:
-  the `output` node has none of the `vollo_*` keys.
+  `prepare_shape`, every node of `model.graph` carries `tensor_meta` plus the
+  `vollo_*` keys the precision and partition contexts set, so you can confirm a
+  context reached a node before NNIR exists. Use `.get()`: not every node has
+  them.
 
   ```python
   for n in model.graph.nodes:
       print(n.op, n.target, n.meta["tensor_meta"].shape, n.meta.get("vollo_fp32_activations"))
   ```
 
-  `vt.fx.save(...)` / `vt.fx.load(...)` archive a traced module — the tidiest way
-  to hand someone a repro.
-
 - **`program.metrics()`** for an `AllocationError`. Its `repr` is useless; read
-  the named fields, most of which are **per-core lists** (six on `c6b32`, three on
-  `c3b64`): `tensor_ram_used` / `tensor_ram_depth`, `weight_store_used` /
-  `weight_store_depth`, `num_instrs`, `num_micro_instructions`, `input_bytes`,
-  `output_bytes`. `_used` against `_depth` says which store you blew and by how
-  much; all the load on core 0 with the rest at zero says the model isn't spread
-  across cores.
+  the named fields, mostly **per-core lists**: `tensor_ram_used` against
+  `tensor_ram_depth` (likewise `weight_store_*`) says which store you blew and
+  by how much; all the load on core 0 with the rest at zero says the model isn't
+  spread across cores.
 
 ## Tests
 
-- `test_models.py` — the bulk test: every model × all 5 configs,
-  asserting the invariants above. Slow; scope with `-k`.
-- `test_catalog.py` — `SIZES` reads the same from source as on import, every
-  size has its own name and builds, listing the sizes needs only the standard
-  library, and a model file imports nothing from the zoo and runs as a script.
-- `test_zoo.py` — `zoo <model> --markdown` prints a markdown table, since its
-  output gets pasted into issues and PRs, and `zoo <model>` a plain one.
-- `test_gru.py` — numerical equivalence against `torch.nn.GRU`, including the
-  **state-dict conversion** from PyTorch layout to the zoo's split-linear layout.
-- `test_mamba1.py` / `test_mamba2.py` — equivalence against
-  [FLA](https://github.com/fla-org/flash-linear-attention) reference layers, again
-  with `convert_state_dict`. Skipped without CUDA (FLA needs triton). The README
-  points customers at these as the canonical "how do I load my trained weights
-  into the zoo model" example — keep them working.
-
-Add an equivalence test in the same style whenever a new model has an established
-reference implementation.
+- `test_models.py` — the bulk test: every model × every config, asserting the
+  invariants above. Slow; scope with `-k`.
+- `test_catalog.py` — the model file contract: `SIZES` reads the same from
+  source as on import, every size builds, a model file imports nothing from the
+  zoo, and its `__main__` block is the shared one and runs.
+- `test_<model>.py` — numerical equivalence against a reference implementation
+  (`torch.nn.GRU`, FLA's layers), loading the reference's state dict. The FLA
+  ones are skipped without CUDA. The README points customers at these as the
+  canonical "how do I load my trained weights into the zoo model" example —
+  keep them working, and add one whenever a new model has an established
+  reference implementation.
 
 ## Conventions and gotchas
 
 - `@beartype` on public constructors and module-level functions; type hints
   everywhere. The exception is `catalog.py`, which imports only the standard
   library so the sizes can be listed without the zoo's dependencies.
-  `beartype.typing` and `collections.abc` are both used for
-  `Generator`/`Optional` — match the file you're in.
-- Linting and formatting are `ruff check` + `ruff format` (config in
-  `pyproject.toml`); `codespell` runs over all text with `vollo`
-  allow-listed.
 - Docstrings state tensor shapes on `forward`. Do this; it is how readers
   navigate the streaming and data-dimension rules.
-- Experimental gating is two declarations — `EXPERIMENTAL_MODELS` in `vm.py`,
-  and `_experimental=True` on a size — and both are lifted by
-  `zoo --experimental`. The refusal with a message is `zoo.check_experimental`,
-  so that part is CLI-only. Notes print unconditionally, so an experimental
-  result is labelled as one; only the refusal is conditional.
-  - Marking a **model** experimental is adding it to the set _and_ the README
-    banner; there is still no per-model metadata, so nothing else sees it. Such
-    models are benchmarked and tested normally (`moe` is in `benchmarks/`).
-  - An experimental **size** is left out of `sweep` unless
-    `vm.sweep_experimental` is set, which `zoo --experimental` does, so
-    benchmarks never report it. `test_models.py` sets it on every config,
-    so the size is still compiled. `nano-llm`'s trained 140M size
-    is the current case: it needs four V80s' worth of weight store, so its
-    `instance` passes `boards=4` to `vollo_info`, which compiles for that many
-    boards' worth of the config's cores, as one program, tracking multi-board
-    work. Such a program can't be serialized, hence `allow_unserializable`.
-  - See those sizes by hand with `uv run zoo <model> --experimental`.
 
 ## Checklist: adding a model
 
 1. `vollo_model_zoo/models/<name>.py` following the contract above: the
    `# /// script` header, no `vollo_model_zoo` imports anywhere, and `mlp.py`'s
    `__main__` block (`rnnt.py`'s for multi-model) copied verbatim.
-2. A `SIZES` sweep: monotonic in params or latency, including one
-   ~1M-parameter size; expose Vollo trade-offs (fp32 vs bf16, fused vs unfused)
-   as paired entries.
+2. A `SIZES` sweep: monotonic in params or latency, including one ~1M-parameter
+   size and a multi-layer size; expose Vollo trade-offs (fp32 vs bf16, fused vs
+   unfused) as paired entries.
 3. `uv run zoo <name>` and `uv run zoo <name> --config IA-420f` — check it
    compiles and the metadata column reads well.
 4. `uv run pytest -k "test_models and <name>"`.
 5. An equivalence test, if a reference implementation exists.
-6. `README.md`: category-table row _and_ a prose section explaining the
-   architecture and which Vollo feature the file demonstrates.
+6. `README.md`: a table row _and_ a section, in the table's order, explaining
+   the architecture and which Vollo feature the file demonstrates.
 7. Bump `[project] version` in `pyproject.toml`, committing the `uv.lock` re-lock
    with it — same when you _change_ an existing model.
 8. `uv run pre-commit run --all-files`.
