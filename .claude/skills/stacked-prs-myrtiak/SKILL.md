@@ -194,8 +194,8 @@ In the timeline, look for these events:
 - `unlabeled` by `myrtiak[bot]`: Myrtiak dropped `ready-for-merge` over a
   merge conflict.
 
-## Maintaining the gh-stack skill
+## Getting the gh-stack skill
 
-`.claude/skills/gh-stack/` is vendored, unmodified, from `github/gh-stack` by
-`gh skill install github/gh-stack gh-stack --agent claude-code`. Pre-commit
-excludes it. Refresh it with `gh skill update gh-stack` rather than by hand.
+GitHub's `gh-stack` skill is not in this repo. Install it with
+`gh skill install github/gh-stack gh-stack --agent claude-code`, at user scope
+or into your own checkout, and keep it current with `gh skill update gh-stack`.
