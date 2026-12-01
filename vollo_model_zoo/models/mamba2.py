@@ -3,7 +3,7 @@
 # dependencies = ["beartype", "tabulate", "torch", "vollo-compiler", "vollo-torch"]
 # ///
 
-import warnings
+import math
 from contextlib import nullcontext
 from typing import Literal, Optional
 
@@ -20,350 +20,555 @@ class Mamba2(nn.Module):
     @beartype
     def __init__(
         self,
-        d_model: int,
-        *,
-        d_state: int = 32,
-        d_conv: int = 4,
-        d_head: int = 32,
+        num_heads: Optional[int] = None,
+        head_dim: int = 64,
+        hidden_size: int = 2048,
+        state_size: int = 128,
         expand: int | float = 2,
-        bias: bool = False,
-        conv_bias: bool = True,
-        activation: Literal["silu", "relu"] = "silu",
-        ssm_fp32: bool = True,
-        head_partitions: Optional[int] = 6,
+        n_groups: int = 1,
+        conv_kernel: int = 4,
+        conv_init: Optional[float] = None,
+        use_conv_bias: bool = True,
+        hidden_act: Literal["silu", "relu"] = "silu",
+        A_init_range: tuple[int | float, int | float] = (1, 16),
+        D_has_hdim: bool = False,
+        rmsnorm: bool = True,
+        norm_before_gate: bool = False,
+        dt_min: float = 0.001,
+        dt_max: float = 0.1,
+        dt_init_floor: float = 1e-4,
+        dt_limit: tuple[int | float, int | float] = (0.0, float("inf")),
+        use_bias: bool = False,
+        norm_eps: float = 1e-5,
+        *,
+        fp32: bool = True,
+        head_partitions: Optional[int] = None,
         distributed_norm: bool = True,
-        no_warning: bool = False,
     ):
         """
-        See: https://github.com/state-spaces/mamba/blob/main/mamba_ssm/modules/mamba_simple.py
+        FLA's Mamba-2 layer, see:
+
+            - https://github.com/fla-org/flash-linear-attention
+            - https://arxiv.org/abs/2405.21060
+
+        Per head, with a state S of shape [head_dim, state_size]:
+
+        ```
+        z, x, B, C, dt = W_in x
+        x, B, C = silu(conv(x)), silu(conv(B)), silu(conv(C))
+        dt      = softplus(dt + dt_bias)
+        a       = exp(dt * -exp(A_log))              one decay per head
+        S       = a S + (dt x) ⊗ B
+        y       = S C + D x
+        o       = W_out RMSNorm(y * silu(z))
+        ```
+
+        A trained FLA layer loads directly:
+
+        ```python
+        model.load_state_dict(fla_layer.state_dict(), strict=True)
+        ```
+
+        Differences from FLA:
+
+          - `chunk_size`, `layer_idx` and `backend` are not ported.
+          - `n_groups` must be 1.
+          - `hidden_act` is limited to "silu" and "relu".
 
         Args:
-            d_model:          Dimension of the input and output.
-            d_state:          Dimension of the SSM state.
-            d_conv:           Local convolution width.
-            d_head:           Head dimension for multi-head projection.
-            expand:           Hidden state expansion factor.
-            bias:             Input/output projection bias.
-            conv_bias:        Convolutional bias.
-            activation:       Activation function to use for convolution/gate.
-            ssm_fp32:         Whether to use fp32 for the ssm hidden state and select activations.
-            head_partitions:  Number of head groups to split the heads (and their
-                              projections, convolution and scan) into, or None to run
-                              all heads as one group. Group `p` is placed on core `p`,
-                              so this must not exceed the core count of the target
-                              Vollo config. Must be between 1 and the number of
-                              heads; warns if it does not divide the heads evenly.
-            distributed_norm: Whether to partition the final norm and output
-                              projection too, so each core reduces its own slice
-                              instead of concatenating it onto one core. Ignored
-                              when `head_partitions` is None, where there is only
-                              one group and the two forms coincide. Faster, but it
-                              splits both reductions into per-core partials that
-                              cross cores in bf16, where the unpartitioned form
-                              keeps each one in a single wider accumulator.
-            no_warning:       Suppress that uneven-split warning, for callers that
-                              already know the split is uneven.
+            num_heads:        Number of heads, or None to infer it as
+                              expand * hidden_size / head_dim.
+            head_dim:         Dimension of each head.
+            hidden_size:      Dimension of the input and output.
+            state_size:       Dimension of each head's state per lane.
+            expand:           Inner width = expand * hidden_size.
+            n_groups:         Groups of heads sharing B and C; must be 1.
+            conv_kernel:      Kernel size of the short convolution.
+            conv_init:        If set, the convolution's initial weights are
+                              uniform in [-conv_init, conv_init].
+            use_conv_bias:    Whether the short convolution has a bias.
+            hidden_act:       Activation after the convolution, and on the
+                              gate without the norm: "silu" or "relu".
+            A_init_range:     Range of the initial A = exp(A_log).
+            D_has_hdim:       Hold D per lane rather than per head.
+            rmsnorm:          Normalise the gated output with an RMSNorm.
+            norm_before_gate: Normalise y, then gate it, rather than the
+                              other way round.
+            dt_min:           Initial time steps are log-uniform in
+                              [dt_min, dt_max].
+            dt_max:           See dt_min.
+            dt_init_floor:    Lower bound on the initial time steps.
+            dt_limit:         Bounds the time step is clamped to.
+            use_bias:         Whether in_proj and out_proj have biases.
+            norm_eps:         Epsilon of the output RMSNorm.
+            fp32:             (zoo) Use fp32 hidden state and decay to improve
+                              accuracy.
+            head_partitions:  (zoo) Split the heads into this many groups,
+                              differing by at most one head, and run group
+                              `p`'s projections, convolution and recurrence
+                              on core `p`, or None to leave placement to the
+                              compiler. Must not exceed the number of heads or
+                              the target config's core count.
+            distributed_norm: (zoo) With `head_partitions`, also run each
+                              group's share of the norm and out_proj on its
+                              core, so only partial sums cross cores.
         """
         super().__init__()
 
-        self.d_inner = int(expand * d_model)
-        self.d_head = d_head
-        assert self.d_inner % self.d_head == 0, "d_inner must be divisible by headdim"
-        self.n_heads = self.d_inner // self.d_head
+        intermediate_size = int(expand * hidden_size)
+        # FLA's checks.
+        if intermediate_size % head_dim != 0:
+            raise ValueError(
+                f"expand * hidden_size ({intermediate_size}) must be divisible by "
+                f"head_dim ({head_dim})"
+            )
+        inferred = intermediate_size // head_dim
+        if num_heads is not None and num_heads not in (0, inferred):
+            raise ValueError(
+                f"num_heads * head_dim ({num_heads * head_dim}) must equal "
+                f"expand * hidden_size ({intermediate_size})"
+            )
+        num_heads = inferred
+        if n_groups != 1:
+            raise ValueError(f"n_groups ({n_groups}) must be 1")
+        if head_partitions is not None and not 1 <= head_partitions <= num_heads:
+            raise ValueError(
+                f"head_partitions ({head_partitions}) must be between 1 and "
+                f"num_heads ({num_heads})"
+            )
 
-        if head_partitions is not None:
-            if head_partitions < 1:
-                raise ValueError(f"head_partitions must be >= 1, got {head_partitions}")
-            if head_partitions > self.n_heads:
-                raise ValueError(
-                    f"head_partitions ({head_partitions}) must not exceed the number of "
-                    f"heads ({self.n_heads}); pass head_partitions=None to run all heads "
-                    "as a single group."
-                )
-            if not no_warning and self.n_heads % head_partitions != 0:
-                warnings.warn(
-                    f"n_heads ({self.n_heads}) is not a multiple of head_partitions "
-                    f"({head_partitions}): the head groups are uneven, so some cores do "
-                    "more work than others."
-                )
-
+        self.intermediate_size = intermediate_size  # D
+        self.num_heads = num_heads  # H
+        self.head_dim = head_dim  # p
+        self.ssm_state_size = state_size  # n
+        self.hidden_act = hidden_act
+        self.D_has_hdim = D_has_hdim
+        self.rmsnorm = rmsnorm
+        self.norm_before_gate = norm_before_gate
+        self.norm_eps = norm_eps
         self.head_partitions = head_partitions
-        # With no partitions there is one group spanning every head, so the
-        # distributed form is the wide form; keep the wide modules in that case.
+        # With one group, the distributed norm is the wide one.
         self.distributed_norm = distributed_norm and head_partitions is not None
-        self.norm_eps = 1e-5
 
-        self.proj_B = nn.Linear(d_model, d_state, bias=bias)
-        self.proj_C = nn.Linear(d_model, d_state, bias=bias)
+        H, n = num_heads, state_size
 
-        self.conv_B = _ShortConv(
-            dim=d_state, d_conv=d_conv, bias=conv_bias, activation=activation
+        # FLA's initialisation
+        dt = torch.exp(
+            torch.rand(H) * (math.log(dt_max) - math.log(dt_min)) + math.log(dt_min)
+        ).clamp(min=dt_init_floor)
+        dt_bias = dt + torch.log(-torch.expm1(-dt))
+        A_log = torch.log(torch.empty(H).uniform_(*A_init_range))
+
+        # Each group holds its heads' rows of FLA's z, x and dt projections,
+        # x convolution, dt_bias, A_log and D; B and C are shared by every
+        # head, so they stay here.
+        self.head_splits = [
+            len(c) for c in torch.arange(H).tensor_split(head_partitions or 1)
+        ]
+        self.groups = nn.ModuleList(
+            _HeadGroup(
+                hidden_size=hidden_size,
+                num_heads=h,
+                head_dim=head_dim,
+                state_size=n,
+                conv_kernel=conv_kernel,
+                use_conv_bias=use_conv_bias,
+                use_bias=use_bias,
+                hidden_act=hidden_act,
+                D_has_hdim=D_has_hdim,
+                dt_limit=dt_limit,
+                rmsnorm=rmsnorm,
+                norm_before_gate=norm_before_gate,
+                distributed_norm=self.distributed_norm,
+                fp32=fp32,
+                dt_bias=dt_b,
+                A_log=A_l,
+                conv_init=conv_init,
+            )
+            for h, dt_b, A_l in zip(
+                self.head_splits,
+                dt_bias.split(self.head_splits),
+                A_log.split(self.head_splits),
+            )
         )
-        self.conv_C = _ShortConv(
-            dim=d_state, d_conv=d_conv, bias=conv_bias, activation=activation
-        )
-
-        # The scan keeps its state flat, as [d_inner! d_state].
-        self.h0 = torch.nn.Buffer(torch.zeros(self.d_inner, d_state), persistent=False)
-
-        if self.head_partitions is None:
-            self.proj_z = nn.Linear(d_model, self.d_inner, bias=bias)
-            self.proj_x = nn.Linear(d_model, self.d_inner, bias=bias)
-            self.proj_dt = nn.Linear(d_model, self.n_heads, bias=bias)
-
-            self.conv_x = _ShortConv(
-                dim=self.d_inner, d_conv=d_conv, bias=conv_bias, activation=activation
-            )
-
-            self.dt_bias = nn.Parameter(torch.rand(self.n_heads))
-            self.A_log = nn.Parameter(torch.rand(self.n_heads))
-
-            self.ssm = vollo_torch.nn.Scan(
-                _Mamba2Step(
-                    n_heads=self.n_heads,
-                    d_head=self.d_head,
-                    d_state=d_state,
-                    fp32=ssm_fp32,
-                )
-            )
-
-        else:
-            # Heads per partition, and the features they span: `h` heads == `d` features.
-            self.head_splits = [
-                len(chunk)
-                for chunk in torch.arange(self.n_heads).tensor_split(
-                    self.head_partitions
-                )
-            ]
-            self.dim_splits = [h * self.d_head for h in self.head_splits]
-
-            self.ssms = nn.ModuleList(
-                vollo_torch.nn.Scan(
-                    _Mamba2Step(
-                        n_heads=h, d_head=self.d_head, d_state=d_state, fp32=ssm_fp32
-                    )
-                )
-                for h in self.head_splits
-            )
-            self.proj_zs = nn.ModuleList(
-                nn.Linear(d_model, d, bias=bias) for d in self.dim_splits
-            )
-            self.proj_xs = nn.ModuleList(
-                nn.Linear(d_model, d, bias=bias) for d in self.dim_splits
-            )
-            self.proj_dts = nn.ModuleList(
-                nn.Linear(d_model, h, bias=bias) for h in self.head_splits
-            )
-            self.conv_xs = nn.ModuleList(
-                _ShortConv(dim=d, d_conv=d_conv, bias=conv_bias, activation=activation)
-                for d in self.dim_splits
-            )
-            self.dt_biases = nn.ParameterList(
-                nn.Parameter(torch.rand(h)) for h in self.head_splits
-            )
-            self.A_logs = nn.ParameterList(
-                nn.Parameter(torch.rand(h)) for h in self.head_splits
-            )
+        self.bc_proj = _SplitLinear(hidden_size, [n, n], bias=use_bias)
+        self.b_conv1d = _ShortConvolution(n, conv_kernel, use_conv_bias, None)
+        self.c_conv1d = _ShortConvolution(n, conv_kernel, use_conv_bias, None)
+        self.register_load_state_dict_pre_hook(self._split_fla_keys)
+        self.register_state_dict_post_hook(self._join_fla_keys)
 
         if self.distributed_norm:
-            # Each core holds its slice of the norm gain and the rows of
-            # out_proj that its features contract against. The bias is added
-            # once, after the partials are summed, so it is not partitioned.
-            self.norm_weights = nn.ParameterList(
-                nn.Parameter(torch.ones(d)) for d in self.dim_splits
-            )
-            self.out_projs = nn.ModuleList(
-                nn.Linear(d, d_model, bias=False) for d in self.dim_splits
-            )
-            if bias:
-                self.out_bias = nn.Parameter(torch.zeros(d_model))
-            else:
-                self.out_bias = None
+            # out_proj's bias is added once, after the groups' partial sums.
+            self.out_bias = nn.Parameter(torch.zeros(hidden_size)) if use_bias else None
         else:
-            self.norm = torch.nn.RMSNorm(self.d_inner, eps=self.norm_eps)
-            self.out_proj = nn.Linear(self.d_inner, d_model, bias=bias)
+            if rmsnorm:
+                self.norm = nn.RMSNorm(intermediate_size, eps=norm_eps)
+            self.out_proj = nn.Linear(intermediate_size, hidden_size, bias=use_bias)
 
-        self.register_load_state_dict_pre_hook(self._load_legacy_state_dict)
+        if conv_init is not None:
+            for conv in (self.b_conv1d, self.c_conv1d):
+                nn.init.uniform_(conv.conv.weight, -conv_init, conv_init)
 
-    def forward(self, input):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Input:
-            x: [T, D]
+            x: [T, hidden_size!]
         Output:
-            y: [T, D]
+            y: [T, hidden_size!]
+
+        Every activation is 2D [T, features!] up to the Scans, which stream over T.
         """
-        B = self.proj_B(input)
-        C = self.proj_C(input)
-        B = self.conv_B(B)
-        C = self.conv_C(C)
+        B, C = self.bc_proj(x)  # [T n!] each
+        B = _activation(self.hidden_act, _short_conv(self.b_conv1d, B))  # [T n!]
+        C = _activation(self.hidden_act, _short_conv(self.c_conv1d, C))  # [T n!]
+        BC = (B * C).sum(-1, keepdim=True)  # [T 1!]
 
-        if self.head_partitions is None:
-            x = self.conv_x(self.proj_x(input))
+        if not self.distributed_norm:
+            ts, gates = [], []
+            for p, group in enumerate(self.groups):
+                with self._on_core(p):
+                    # [T Hp*p!] each
+                    t, gate = group(x, B, C, BC)
+                ts.append(t)
+                gates.append(gate)
 
-            dt = F.softplus(self.proj_dt(input) + self.dt_bias)
-            dA = dt * (-torch.exp(self.A_log))
+            t = torch.cat(ts, dim=-1)  # [T D!]
+            if self.rmsnorm:
+                t = self.norm(t)
+                if self.norm_before_gate:
+                    t = t * torch.cat(gates, dim=-1)
+            return self.out_proj(t)  # [T hidden_size!]
 
-            # The step folds the D skip connection into its output.
-            y = self.ssm([x, B, C, dt, dA], self.h0, input_axis=[0] * 5, output_axis=0)
+        # The norm's 1/rms is one scalar per token, and out_proj is linear,
+        # so it factors out of the projection:
+        #
+        #   W (t * w / rms) = (1 / rms) * sum_p W_p (t_p * w_p)
+        #
+        # Each group then contributes its sum of squares and a partial
+        # projection, and only those cross cores.
+        ss_parts, partials = [], []
+        for p, group in enumerate(self.groups):
+            with self._on_core(p):
+                # [T hidden_size!], [T 1!]
+                partial, ss = group(x, B, C, BC)
+            partials.append(partial)
+            ss_parts.append(ss)
 
-            # Gating (FLA always uses SiLU regardless of hidden_act)
-            # This is "norm after gate" configuration.
-            y = y * torch.nn.functional.silu(self.proj_z(input))
+        out = _tree_sum(partials)
+        if self.rmsnorm:
+            # One cross-core concatenation and one sum, rather than a chain
+            # of cross-core adds.
+            ss = torch.cat(ss_parts, dim=-1).sum(-1, keepdim=True)  # [T 1!]
+            out = out * torch.rsqrt(ss * (1 / self.intermediate_size) + self.norm_eps)
+        if self.out_bias is not None:
+            out = out + self.out_bias
+        return out
 
-            y = self.norm(y)
+    def _split_fla_keys(self, _module, state_dict, prefix, *_hook_args):
+        """
+        Load hook: split FLA's fused in_proj and conv1d, and its per-head
+        parameters, into each group's rows.
+        """
+        D, H, n = self.intermediate_size, self.num_heads, self.ssm_state_size
+        lanes = [h * self.head_dim for h in self.head_splits]
 
-            return self.out_proj(y)
-        else:
-            # RMSNorm's reduction spans every partition, so it cannot simply be
-            # done per core. But its scale is a per-timestep scalar and out_proj
-            # is linear, so under `distributed_norm` the scale factors out of the
-            # projection:
-            #
-            #   out = W @ (y * w / rms) = (1 / rms) * sum_p (y_p * w_p) @ W_p
-            #
-            # Each core then contributes its slice's sum of squares and a partial
-            # projection, and only those cross cores.
-            ys = []
-            ss_parts = []
-            partials = []
-            dim_offset = 0
-            for p in range(self.head_partitions):
-                dim_p = self.dim_splits[p]
-                h0_p = self.h0[dim_offset : dim_offset + dim_p]
+        def pop(name):
+            return state_dict.pop(prefix + name, None)
 
-                # One head group per core.
-                with vollo_torch.CorePartition([p]):
-                    xp = self.conv_xs[p](self.proj_xs[p](input))
-
-                    dtp = F.softplus(self.proj_dts[p](input) + self.dt_biases[p])
-                    dAp = dtp * (-torch.exp(self.A_logs[p]))
-
-                    yp = self.ssms[p](
-                        [xp, B, C, dtp, dAp],
-                        h0_p,
-                        input_axis=[0] * 5,
-                        output_axis=0,
+        for name in ("weight", "bias"):
+            fused = pop(f"in_proj.{name}")
+            if fused is not None:
+                z, x, B, C, dt = fused.split([D, D, n, n, H])
+                state_dict[f"{prefix}bc_proj.{name}"] = torch.cat([B, C])
+                for p, (zp, xp, dtp) in enumerate(
+                    zip(z.split(lanes), x.split(lanes), dt.split(self.head_splits))
+                ):
+                    state_dict[f"{prefix}groups.{p}.in_proj.{name}"] = torch.cat(
+                        [zp, xp, dtp]
                     )
+            fused = pop(f"conv1d.{name}")
+            if fused is not None:
+                x, B, C = fused.split([D, n, n])
+                state_dict[f"{prefix}b_conv1d.{name}"] = B
+                state_dict[f"{prefix}c_conv1d.{name}"] = C
+                for p, xp in enumerate(x.split(lanes)):
+                    state_dict[f"{prefix}groups.{p}.conv1d.{name}"] = xp
 
-                    yp = yp * F.silu(self.proj_zs[p](input))
+        for name in ("dt_bias", "A_log", "D"):
+            wide = pop(name)
+            if wide is not None:
+                per_lane = name == "D" and self.D_has_hdim
+                sizes = lanes if per_lane else self.head_splits
+                for p, part in enumerate(wide.split(sizes)):
+                    if name == "D" and not per_lane:
+                        part = part.unsqueeze(-1)  # [h] -> [h, 1]
+                    state_dict[f"{prefix}groups.{p}.{name}"] = part
 
-                    if self.distributed_norm:
-                        ss_parts.append((yp * yp).sum(-1, keepdim=True))
-                        partials.append(self.out_projs[p](yp * self.norm_weights[p]))
-                    else:
-                        ys.append(yp)
+        if self.distributed_norm:
+            weight = pop("norm.weight")
+            if weight is not None:
+                for p, part in enumerate(weight.split(lanes)):
+                    state_dict[f"{prefix}groups.{p}.norm_weight"] = part
+            weight = pop("out_proj.weight")
+            if weight is not None:
+                for p, part in enumerate(weight.split(lanes, dim=1)):
+                    state_dict[f"{prefix}groups.{p}.out_proj.weight"] = part
+            bias = pop("out_proj.bias")
+            if bias is not None:
+                state_dict[prefix + "out_bias"] = bias
 
-                dim_offset += dim_p
-
-            if not self.distributed_norm:
-                y = torch.cat(ys, dim=-1)
-                return self.out_proj(self.norm(y))
-
-            out = _tree_sum(partials)
-
-            # Each core's sum of squares is a single element, so gathering them
-            # into one vector and reducing that costs one cross-core
-            # concatenation plus one reduction, rather than a chain of cross-core
-            # adds.
-            ss = torch.cat(ss_parts, dim=-1).sum(-1, keepdim=True)
-
-            out = out * torch.rsqrt(ss / self.d_inner + self.norm_eps)
-
-            if self.out_bias is not None:
-                out = out + self.out_bias
-
-            return out
-
-    # Format:
-    #   checkpoint key,
-    #   unpartitioned key,
-    #   per-partition key,
-    #   whether the tensor is split per feature or per head,
-    #   the axis it splits along
-
-    _PARTITIONED_KEYS = (
-        ("proj_z.weight", "proj_z.weight", "proj_zs.{}.weight", "dim", 0),
-        ("proj_z.bias", "proj_z.bias", "proj_zs.{}.bias", "dim", 0),
-        ("proj_x.weight", "proj_x.weight", "proj_xs.{}.weight", "dim", 0),
-        ("proj_x.bias", "proj_x.bias", "proj_xs.{}.bias", "dim", 0),
-        ("proj_dt.weight", "proj_dt.weight", "proj_dts.{}.weight", "head", 0),
-        ("proj_dt.bias", "proj_dt.bias", "proj_dts.{}.bias", "head", 0),
-        (
-            "conv_x.conv1d.conv.weight",
-            "conv_x.conv1d.conv.weight",
-            "conv_xs.{}.conv1d.conv.weight",
-            "dim",
-            0,
-        ),
-        (
-            "conv_x.conv1d.conv.bias",
-            "conv_x.conv1d.conv.bias",
-            "conv_xs.{}.conv1d.conv.bias",
-            "dim",
-            0,
-        ),
-        ("dt_bias", "dt_bias", "dt_biases.{}", "head", 0),
-        ("A_log", "A_log", "A_logs.{}", "head", 0),
-        ("D", "ssm.step.D", "ssms.{}.step.D", "dim", 0),
-    )
-
-    _NORM_KEYS = (
-        ("norm.weight", "norm.weight", "norm_weights.{}", "dim", 0),
-        ("out_proj.weight", "out_proj.weight", "out_projs.{}.weight", "dim", 1),
-    )
-
-    # Keys that change name between the layouts but are not split
-    _RENAMED_KEYS = (("out_proj.bias", "out_bias"),)
-
-    def _load_legacy_state_dict(self, _module, state_dict, prefix, *_hook_args):
+    @staticmethod
+    def _join_fla_keys(module, state_dict, prefix, _local_metadata):
         """
-        Translate a checkpoint between the wide and per-partition key layouts, so one
-        saved from any configuration -- with any number of partitions -- loads into
-        any other.
+        Save hook: join the groups' rows back into FLA's fused in_proj and
+        conv1d and its per-head parameters.
         """
-        self._split_or_merge(
-            state_dict, prefix, self._PARTITIONED_KEYS, self.head_partitions is not None
+        # Static: torch marks a state-dict hook, and a bound method can't be.
+        P = len(module.groups)
+        lanes = [h * module.head_dim for h in module.head_splits]
+
+        def pop(name):
+            return state_dict.pop(prefix + name)
+
+        def per_group(name):
+            return [pop(f"groups.{p}.{name}") for p in range(P)]
+
+        for name in ("weight", "bias"):
+            if f"{prefix}bc_proj.{name}" in state_dict:
+                parts = per_group(f"in_proj.{name}")
+                B, C = pop(f"bc_proj.{name}").chunk(2)
+                state_dict[f"{prefix}in_proj.{name}"] = torch.cat(
+                    [part[:d] for part, d in zip(parts, lanes)]
+                    + [part[d : 2 * d] for part, d in zip(parts, lanes)]
+                    + [B, C]
+                    + [part[2 * d :] for part, d in zip(parts, lanes)]
+                )
+            if f"{prefix}b_conv1d.{name}" in state_dict:
+                state_dict[f"{prefix}conv1d.{name}"] = torch.cat(
+                    per_group(f"conv1d.{name}")
+                    + [pop(f"b_conv1d.{name}"), pop(f"c_conv1d.{name}")]
+                )
+
+        for name in ("dt_bias", "A_log", "D"):
+            # A per-head D is held as [h, 1]; FLA's is [h].
+            state_dict[prefix + name] = torch.cat(per_group(name)).flatten()
+
+        if module.distributed_norm:
+            if module.rmsnorm:
+                state_dict[prefix + "norm.weight"] = torch.cat(per_group("norm_weight"))
+            state_dict[prefix + "out_proj.weight"] = torch.cat(
+                per_group("out_proj.weight"), dim=1
+            )
+            if module.out_bias is not None:
+                state_dict[prefix + "out_proj.bias"] = pop("out_bias")
+
+    def _on_core(self, p: int):
+        """
+        Pin group p to core p, if it is one of the `head_partitions`.
+        """
+        if p < (self.head_partitions or 0):
+            return vollo_torch.CorePartition([p])
+        return nullcontext()
+
+
+class _HeadGroup(nn.Module):
+    """
+    A group of heads: their rows of the z, x and dt projections, their x
+    convolution and their recurrence, which is what one core runs under
+    `head_partitions`; and, with `distributed_norm`, their share of the norm
+    and out_proj.
+    """
+
+    @beartype
+    def __init__(
+        self,
+        hidden_size: int,
+        num_heads: int,
+        head_dim: int,
+        state_size: int,
+        conv_kernel: int,
+        use_conv_bias: bool,
+        use_bias: bool,
+        hidden_act: str,
+        D_has_hdim: bool,
+        dt_limit: tuple[int | float, int | float],
+        rmsnorm: bool,
+        norm_before_gate: bool,
+        distributed_norm: bool,
+        fp32: bool,
+        dt_bias: torch.Tensor,
+        A_log: torch.Tensor,
+        conv_init: Optional[float],
+    ):
+        """
+        dt_bias, A_log: the group's slices of FLA's initial values.
+        """
+        super().__init__()
+        self.num_heads = num_heads  # h
+        self.head_dim = head_dim  # p
+        self.hidden_act = hidden_act
+        self.D_has_hdim = D_has_hdim
+        self.rmsnorm = rmsnorm
+        self.norm_before_gate = norm_before_gate
+        self.distributed_norm = distributed_norm
+        self.dt_limit = None if tuple(dt_limit) == (0.0, float("inf")) else dt_limit
+
+        h, d, n = num_heads, num_heads * head_dim, state_size
+
+        self.in_proj = _SplitLinear(hidden_size, [d, d, h], bias=use_bias)
+        self.conv1d = _ShortConvolution(d, conv_kernel, use_conv_bias, None)
+        if conv_init is not None:
+            nn.init.uniform_(self.conv1d.conv.weight, -conv_init, conv_init)
+        self.dt_bias = nn.Parameter(dt_bias.clone())
+        self.A_log = nn.Parameter(A_log.clone())
+        # FLA's per-head D is [h]; held as [h, 1], to multiply each head's
+        # lanes (a parameter cannot be reshaped in forward).
+        self.D = nn.Parameter(torch.ones(d) if D_has_hdim else torch.ones(h, 1))
+        if distributed_norm:
+            if rmsnorm:
+                self.norm_weight = nn.Parameter(torch.ones(d))
+            self.out_proj = nn.Linear(d, hidden_size, bias=False)
+
+        # Constants: persistent=False keeps them out of the state dict.
+        self.head_expand = nn.Buffer(_head_expand(h, head_dim), persistent=False)
+
+        # The step owns no parameters, so this adds no state-dict keys.
+        self.scan = vollo_torch.nn.Scan(_Mamba2Step(h, head_dim, n, fp32))
+        self.S0 = nn.Buffer(torch.zeros(d, n), persistent=False)
+
+    def forward(
+        self, x: torch.Tensor, B: torch.Tensor, C: torch.Tensor, BC: torch.Tensor
+    ) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
+        """
+        Inputs:
+                  x: [T, hidden_size!]
+               B, C: [T, n!]
+                 BC: [T, 1!]            B . C
+        Outputs, with distributed_norm:
+            partial: [T, hidden_size!]  the group's share of out_proj, before
+                                        the norm's 1/rms
+                 ss: [T, 1!]            its sum of squares for the norm, or
+                                        None without the norm
+        Outputs, otherwise:
+                  t: [T, h*p!]          ready for the norm: gated unless
+                                        norm_before_gate
+               gate: [T, h*p!]          silu(z) with norm_before_gate, else
+                                        None
+        """
+        z, u, dt = self.in_proj(x)  # [T h*p!], [T h*p!], [T h!]
+        u = _activation(self.hidden_act, _short_conv(self.conv1d, u))  # [T h*p!]
+        dt = F.softplus(dt + self.dt_bias)  # [T h!]
+        if self.dt_limit is not None:
+            dt = torch.clamp(dt, *self.dt_limit)
+        g = dt * -torch.exp(self.A_log)  # [T h!] log-decay
+
+        # [T h!] @ [h! h*p] -> [T h*p!]
+        dt = dt @ self.head_expand
+        w = dt * u  # dt x
+        # The current token's term and D's skip connection, which need nothing
+        # from the state: dt x (B . C) + D x.
+        if self.D_has_hdim:
+            Du = u * self.D  # [T h*p!]
+        else:
+            h, p = self.num_heads, self.head_dim
+            Du = (u.reshape(-1, h, p) * self.D).reshape(-1, h * p)  # [T h*p!]
+        instant = w * BC + Du  # [T h*p!]
+
+        y: torch.Tensor = self.scan(
+            [w, B, C, g], self.S0, input_axis=[0] * 4, output_axis=0
+        )  # [T h*p!]
+        y = y + instant
+
+        if not self.rmsnorm:
+            t, gate = y * _activation(self.hidden_act, z), None
+        elif self.norm_before_gate:
+            t, gate = y, F.silu(z)
+        else:
+            t, gate = y * F.silu(z), None
+        if not self.distributed_norm:
+            return t, gate
+
+        ss = None
+        if self.rmsnorm:
+            ss = (t * t).sum(-1, keepdim=True)  # [T 1!]
+            t = t * self.norm_weight
+        if gate is not None:
+            t = t * gate
+        return self.out_proj(t), ss
+
+
+class _Mamba2Step(nn.Module):
+    """
+    One timestep of Mamba-2's state space recurrence, for a group of h heads
+    of p lanes, d = h p, with state S: [d!, n]. The read is from the old
+    state, which keeps the state update off the output's critical path:
+
+    ```
+    a   = exp(g)                                  (fp32), one per head
+    y   = a (S C)                                 [d! n] @ [n!]
+    S   = a S + w ⊗ B                             (fp32)
+    ```
+
+    since `S_new C = a (S C) + w (B . C)`, and the caller adds the current
+    token's term, `w (B . C)`, with D's skip connection. The decay multiplies
+    the state, so it is spread over its head's lanes inside the fp32 region,
+    by slicing the data dimension apart; the read takes a bf16 copy.
+    """
+
+    @beartype
+    def __init__(self, n_heads: int, d_head: int, d_state: int, fp32: bool):
+        super().__init__()
+        self.h, self.p, self.n = n_heads, d_head, d_state
+        self.fp32 = fp32
+        self.fp_context = vollo_torch.Fp32Activations if fp32 else nullcontext
+
+    def forward(self, inputs: list[torch.Tensor], S: torch.Tensor):
+        """
+        Inputs:
+                  w: [d!]       dt x
+               B, C: [n!]
+                  g: [h!]       log-decay
+                  S: [d!, n]
+
+        Returns:
+                  y: [d!]
+                  S: [d!, n]
+        """
+        n = self.n
+        w, B, C = inputs[0], inputs[1], inputs[2]
+
+        a, _ = _exp(inputs[3], self.fp32)  # [h!]
+        with self.fp_context():
+            a_state = self._broadcast_heads(a)  # [d!]
+        # The read's decay: a bf16 copy.
+        a_read = self._broadcast_heads(a) if self.fp32 else a_state  # [d!]
+
+        # [d! n] @ [n!] -> [d!]
+        y = a_read * (S @ C)
+
+        with self.fp_context():
+            # B's transpose, [n!] -> [1! n], inside the fp32 region, so that B
+            # is converted once, not per slice.
+            BT = torch.stack([B[i : i + 1] for i in range(n)], dim=1)
+            # [d! 1] * [d! n] + [d! 1] * [1! n] -> [d! n]
+            S = a_state.unsqueeze(-1) * S + w.unsqueeze(-1) * BT
+
+        return y, S
+
+    def _broadcast_heads(self, v: torch.Tensor) -> torch.Tensor:
+        """
+        [h!] -> [d!]: each head's scalar over its lanes, by slicing, not a matmul.
+        """
+        return torch.cat(
+            [torch.broadcast_to(v[i : i + 1], (self.p,)) for i in range(self.h)],
+            dim=-1,
         )
-        self._split_or_merge(state_dict, prefix, self._NORM_KEYS, self.distributed_norm)
-
-        for wide, part in self._RENAMED_KEYS:
-            src, dst = (wide, part) if self.distributed_norm else (part, wide)
-            if prefix + src in state_dict:
-                state_dict.setdefault(prefix + dst, state_dict.pop(prefix + src))
-
-    def _split_or_merge(self, state_dict, prefix, keys, to_partitioned: bool):
-        for ckpt, wide, part_fmt, split_by, axis in keys:
-            # Gather whichever layout the checkpoint used into one wide tensor.
-            tensor = None
-            for key in dict.fromkeys((prefix + ckpt, prefix + wide)):
-                if key in state_dict:
-                    tensor = state_dict.pop(key)
-                    break
-            else:
-                parts, idx = [], 0
-                while prefix + part_fmt.format(idx) in state_dict:
-                    parts.append(state_dict.pop(prefix + part_fmt.format(idx)))
-                    idx += 1
-                if parts:
-                    tensor = torch.cat(parts, dim=axis)
-
-            if tensor is None:
-                continue
-
-            # ... then split it the way this model holds it.
-            if not to_partitioned:
-                state_dict.setdefault(prefix + wide, tensor)
-            else:
-                sizes = self.head_splits if split_by == "head" else self.dim_splits
-                for i, chunk in enumerate(torch.split(tensor, sizes, dim=axis)):
-                    state_dict.setdefault(prefix + part_fmt.format(i), chunk)
 
 
 def _tree_sum(parts: list[torch.Tensor]) -> torch.Tensor:
     """
     Sum per-core partials pairwise rather than in a chain, so the cross-core
-    reduction is log-depth: the partials become available in parallel, and a
-    chain would serialise them behind each other.
+    reduction is log-depth.
     """
     while len(parts) > 1:
         parts = [
@@ -373,142 +578,147 @@ def _tree_sum(parts: list[torch.Tensor]) -> torch.Tensor:
     return parts[0]
 
 
-class _Mamba2Step(nn.Module):
+class _SplitLinear(nn.Module):
+    """
+    One of FLA's fused projections, held as one Linear per block of output
+    rows. Hooks split FLA's `weight` and `bias` on load and join them on save.
+    """
+
     @beartype
-    def __init__(self, n_heads: int, d_head: int, d_state: int, fp32: bool):
+    def __init__(self, in_features: int, sizes: list[int], bias: bool):
         super().__init__()
+        self.sizes = sizes
+        self.parts = nn.ModuleList(nn.Linear(in_features, s, bias=bias) for s in sizes)
+        self.register_load_state_dict_pre_hook(self._split_keys)
+        self.register_state_dict_post_hook(self._join_keys)
 
-        self.n_heads = n_heads  # h
-        self.d_head = d_head  # p
-        self.d_state = d_state  # n
-        self.d_inner = n_heads * d_head  # d
+    def _split_keys(self, _module, state_dict, prefix, *_hook_args):
+        for name in ("weight", "bias"):
+            if prefix + name in state_dict:
+                wide = state_dict.pop(prefix + name)
+                for i, part in enumerate(wide.split(self.sizes)):
+                    state_dict[f"{prefix}parts.{i}.{name}"] = part
 
-        self.fp_context = vollo_torch.Fp32Activations if fp32 else nullcontext
+    @staticmethod
+    def _join_keys(module, state_dict, prefix, _local_metadata):
+        # Static: torch marks a state-dict hook, and a bound method can't be.
+        for name in ("weight", "bias"):
+            keys = [f"{prefix}parts.{i}.{name}" for i in range(len(module.sizes))]
+            if keys[0] in state_dict:
+                state_dict[prefix + name] = torch.cat([state_dict.pop(k) for k in keys])
 
-        # The skip connection's scale. It belongs to the step, rather than to the
-        # enclosing Mamba2, because the step folds it into the instantaneous term
-        # below, and a parameter read inside a Scan must be owned by the step
-        # module. `_PARTITIONED_KEYS` maps the usual `D` checkpoint key onto it.
-        self.D = nn.Parameter(torch.ones(self.d_inner))
-
-        # head_expand[i, g] = 1 iff feature i belongs to head g, so that a
-        # per-head scalar can be broadcast over its features by contracting the
-        # data dimension instead of moving it -- see _broadcast_heads.
-        expand = torch.zeros(self.d_inner, n_heads)
-        for i in range(self.d_inner):
-            expand[i, i // d_head] = 1.0
-        self.head_expand = torch.nn.Buffer(expand, persistent=False)
-
-    def forward(self, inputs: list[torch.Tensor], S: torch.Tensor):
+    def forward(self, x: torch.Tensor) -> list[torch.Tensor]:
         """
-        The state is held flat, as `[d! n]`: Vollo's matrix-vector product wants
-        the matrix's data dimension second-innermost, so this is the layout the
-        state read compiles to natively.
-
-        Inputs:
-                 x: [d!]
-              B, C: [n!]
-            dA, dt: [h!]
-                 S: [d! n]
-
-        Returns:
-                 y: [d!]
+        [T, in_features!] -> one [T, size!] per block
         """
-        x, B, C, dt, dA = inputs
-
-        with self.fp_context():
-            dA = dA.exp()
-
-        # dA is the output of an fp32 op, so it is broadcast by slicing the data
-        # dimension apart (matmul would decay to bf16).
-        dA = self._broadcast_heads(dA)  # [h!] -> [d!]
-
-        # [d h] @ [h! 1] -> [d! 1] -> [d!]
-        dt = (self.head_expand @ dt.unsqueeze(-1)).squeeze(-1)
-
-        # The instantaneous term folds in the D skip connection, since
-        #     dt * x * (B . C) + D * x == x * (dt * (B . C) + D)
-        # which leaves just one multiply and one add waiting on x.
-        instant = x * (dt * (B * C).sum(-1, keepdim=True) + self.D)
-
-        # [d! 1] * [1! n] -> [d! n]
-        dB = (dt * x).unsqueeze(-1) * torch.stack(
-            [B[i : i + 1] for i in range(self.d_state)], dim=1
-        )
-
-        # [d! n] @ [n!] -> [d!]
-        y = dA * (S @ C) + instant
-
-        with self.fp_context():
-            S = dA.unsqueeze(-1) * S + dB
-
-        return y, S
-
-    def _broadcast_heads(self, v: torch.Tensor) -> torch.Tensor:
-        """
-        [h!] -> [d!]: broadcast each per-head scalar over that head's features.
-        """
-        return torch.cat(
-            [
-                torch.broadcast_to(v[g : g + 1], (self.d_head,))
-                for g in range(self.n_heads)
-            ],
-            dim=-1,
-        )
+        return [part(x) for part in self.parts]
 
 
-class _ShortConv(nn.Module):
+class _ShortConvolution(vollo_torch.nn.PaddedConv1d):
+    """
+    FLA's ShortConvolution, a causal depthwise conv, as a PaddedConv1d, which
+    the streaming transform supports.
+    """
+
     @beartype
     def __init__(
-        self, dim: int, d_conv: int, bias: bool, activation: Literal["silu", "relu"]
+        self,
+        hidden_size: int,
+        kernel_size: int,
+        bias: bool,
+        activation: Optional[Literal["silu"]] = "silu",
     ):
-        super().__init__()
-
-        self.conv1d = vollo_torch.nn.PaddedConv1d(
-            in_channels=dim,
-            out_channels=dim,
-            groups=dim,
-            kernel_size=d_conv,
-            bias=bias,
+        super().__init__(
+            hidden_size, hidden_size, kernel_size, groups=hidden_size, bias=bias
         )
+        self.activation = activation
+        # PaddedConv1d holds its weights under `conv.`; FLA's are top level.
+        self.register_load_state_dict_pre_hook(self._load_fla_keys)
+        self.register_state_dict_post_hook(self._save_fla_keys)
 
-        match activation:
-            case "silu":
-                self.act = nn.SiLU()
-            case "relu":
-                self.act = nn.ReLU()
+    @staticmethod
+    def _load_fla_keys(_module, state_dict, prefix, *_hook_args):
+        for name in ("weight", "bias"):
+            if prefix + name in state_dict:
+                state_dict[prefix + "conv." + name] = state_dict.pop(prefix + name)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Convolution: [T, D] -> [T, D]
-        """
-        x = x.transpose(0, 1)
-        x = self.conv1d(x)
-        x = self.act(x)
-        x = x.transpose(0, 1)
-        return x
+    @staticmethod
+    def _save_fla_keys(_module, state_dict, prefix, _local_metadata):
+        # Static: torch marks a state-dict hook, and a bound method can't be.
+        for name in ("weight", "bias"):
+            if prefix + "conv." + name in state_dict:
+                state_dict[prefix + name] = state_dict.pop(prefix + "conv." + name)
+
+
+def _short_conv(conv: _ShortConvolution, x: torch.Tensor) -> torch.Tensor:
+    """
+    [T, C!] -> [T, C!]: FLA's ShortConvolution, which convolves over time, so
+    wants time rightmost.
+    """
+    x = conv(x.transpose(0, 1)).transpose(0, 1)
+    return F.silu(x) if conv.activation == "silu" else x
+
+
+def _activation(name: str, x: torch.Tensor) -> torch.Tensor:
+    """
+    FLA's ACT2FN[name], for the names Vollo supports.
+    """
+    if name == "relu":
+        return F.relu(x)
+    if name == "sigmoid":
+        return torch.sigmoid(x)
+    return F.silu(x)  # "silu" == "swish"
+
+
+def _head_expand(heads: int, dim: int) -> torch.Tensor:
+    """
+    [heads, heads*dim], with E[i, j] = 1 iff lane j belongs to head i, so that
+    `x @ E` spreads per-head scalars [T, heads!] over their lanes
+    [T, heads*dim!] by contracting the data dimension rather than moving it.
+    """
+    return torch.eye(heads).repeat_interleave(dim, dim=1)
+
+
+def _exp(g: torch.Tensor, fp32: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    exp(g) for a log-decay g. With fp32 the state's decay is 1 + expm1(g), the
+    add in fp32. This is required to maintain accuracy when g is close to zero.
+    """
+    if not fp32:
+        a = g.exp()
+        return a, a
+    e = torch.expm1(g)  # bf16
+    with vollo_torch.Fp32Activations():
+        a = e + 1
+    return a, g.exp()
 
 
 @beartype
 def instance(
-    dim: int,
-    state: int,
-    layers: int,
+    hidden_size: int,
+    num_heads: int,
+    head_dim: int,
+    state_size: int,
     fp32: bool,
+    layers: int,
     config: vollo_compiler.Config,
 ) -> dict:
-    # Head group `p` runs on core `p`, so use one group per core of this config.
-    partitions = config.num_cores
+    # One group of heads per core when the heads fill the cores evenly, else
+    # leave placement to the compiler.
+    cores = config.num_cores
+    partitions = cores if num_heads % cores == 0 else None
 
-    input = torch.randn(2, dim)
+    input = torch.randn(2, hidden_size)
 
     model = nn.Sequential().extend(
         Mamba2(
-            d_model=dim,
-            d_state=state,
-            ssm_fp32=fp32,
+            num_heads=num_heads,
+            head_dim=head_dim,
+            hidden_size=hidden_size,
+            state_size=state_size,
+            expand=num_heads * head_dim / hidden_size,
+            fp32=fp32,
             head_partitions=partitions,
-            no_warning=True,
         )
         for _ in range(layers)
     )
@@ -517,30 +727,42 @@ def instance(
         model=model,
         x=input,
         time_axis=0,
+        # Reading the state is a matmul by an activation.
         allow_dynamic_weights=True,
         quick_compile=True,
         meta=dict(
             fp32=fp32,
-            dim=dim,
-            state=state,
+            hidden_size=hidden_size,
+            num_heads=num_heads,
+            head_dim=head_dim,
+            state_size=state_size,
             layers=layers,
         ),
     )
 
 
 SIZES = [
-    # Note: some of these configurations are sub-optimal for core splitting
-    # because the number of heads is not divisible by the number of cores,
-    # but they are left unmodified so that we can compare with historical
-    # data
-    dict(dim=400, state=16, layers=1, fp32=False),
-    dict(dim=400, state=16, layers=1, fp32=True),
-    dict(dim=400, state=32, layers=1, fp32=False),
-    dict(dim=400, state=32, layers=1, fp32=True),
-    dict(dim=400, state=16, layers=2, fp32=False),
-    dict(dim=400, state=16, layers=2, fp32=True),
-    dict(dim=768, state=32, layers=1, fp32=False),
-    dict(dim=768, state=32, layers=1, fp32=True),
+    # The heads' inner width is half hidden_size: FLA's expand=2 leaves no size
+    # near 1M parameters with six 64-lane heads.
+    dict(
+        hidden_size=384, num_heads=6, head_dim=32, state_size=64, fp32=False, layers=1
+    ),
+    dict(hidden_size=384, num_heads=6, head_dim=32, state_size=64, fp32=True, layers=1),
+    # ~1M parameters baseline
+    dict(
+        hidden_size=768, num_heads=6, head_dim=64, state_size=64, fp32=False, layers=1
+    ),
+    dict(hidden_size=768, num_heads=6, head_dim=64, state_size=64, fp32=True, layers=1),
+    dict(
+        hidden_size=768, num_heads=6, head_dim=64, state_size=64, fp32=False, layers=2
+    ),
+    dict(hidden_size=768, num_heads=6, head_dim=64, state_size=64, fp32=True, layers=2),
+    dict(
+        hidden_size=1536, num_heads=12, head_dim=64, state_size=64, fp32=False, layers=1
+    ),
+    dict(
+        hidden_size=1536, num_heads=12, head_dim=64, state_size=64, fp32=True, layers=1
+    ),
 ]
 
 
