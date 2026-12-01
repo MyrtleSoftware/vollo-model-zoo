@@ -608,7 +608,7 @@ the CLI; the **`stacked-prs-myrtiak` skill**
 (`.claude/skills/stacked-prs-myrtiak/SKILL.md`) covers landing stacks through
 Myrtiak, and wins where the two disagree.
 
-Drafts, and PRs labelled `no-ci`, run no CI. Open every PR as a draft
+Drafts run no CI. Open every PR as a draft
 (`gh pr create --draft`), because a PR opened ready starts CI at once, and mark
 it ready for review when it is. In a stack, keep the upper PRs in draft until
 the PR below them is queued, and leave rebasing to Myrtiak.
