@@ -602,9 +602,10 @@ Myrtiak, Myrtle's merge bot, merges PRs here, not the merge button. Label an
 approved PR `ready-for-merge` and it joins the queue: Myrtiak rebases it if it
 is behind `main`, waits for the required checks, then merges it with a merge
 commit. Keep PR branches free of merge commits: rebase onto `main` instead.
-Make a chain of dependent PRs a GitHub native stack with `gh stack`. The
-**`gh-stack` skill** (`.claude/skills/gh-stack/`, vendored from GitHub) covers
-the CLI; the **`stacked-prs-myrtiak` skill**
+Make a chain of dependent PRs a GitHub native stack with `gh stack`. GitHub's
+**`gh-stack` skill** covers the CLI (install it with
+`gh skill install github/gh-stack gh-stack --agent claude-code`); the
+**`stacked-prs-myrtiak` skill**
 (`.claude/skills/stacked-prs-myrtiak/SKILL.md`) covers landing stacks through
 Myrtiak, and wins where the two disagree.
 

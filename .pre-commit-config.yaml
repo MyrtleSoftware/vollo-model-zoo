@@ -1,6 +1,3 @@
-# Vendored unmodified from github/gh-stack; refresh with `gh skill update gh-stack`.
-exclude: ^\.claude/skills/gh-stack/
-
 repos:
   # ruff runs from the project's environment, so the hook, CI and your editor
   # all use the version in uv.lock.
