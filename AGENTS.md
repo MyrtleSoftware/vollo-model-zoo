@@ -595,3 +595,8 @@ The table names pages, not URLs: `api` is
 | What does real hardware measure?                  | benchmark-mlp, benchmark-cnn, benchmark-lstm              |
 | Compiler/runtime API signatures                   | api                                                       |
 | Did behaviour change in this release?             | release-notes, or `$SDK/CHANGELOG.md`                     |
+
+## Pull requests
+
+Open PRs as drafts (`gh pr create --draft`): drafts run no CI, and a PR opened
+ready starts the self-hosted CI at once.

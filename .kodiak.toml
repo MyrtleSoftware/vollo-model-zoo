@@ -1,0 +1,26 @@
+# Myrtiak, Myrtle's fork of the Kodiak merge bot, merges PRs here. Branch
+# protection on main decides what may merge; this file says how.
+version = 1
+
+[merge]
+method = "merge"
+
+# the label which will make Myrtiak try to merge the PR via queue
+automerge_label = "ready-for-merge"
+
+# don't allow PRs with merge commits in their history to be merged
+block_on_merge_commits = true
+
+# don't allow PRs whose required check runs have been skipped to be merged:
+# GitHub counts a skipped job as passed, and CI skips the restack pushes of
+# PRs above the bottom of a stack (see ci.yml)
+block_on_skipped_required_check_runs = true
+
+# add the merge-queue-head to head of merge queue
+head_of_queue_label = "merge-queue-head"
+
+# Myrtiak may only merge into main, not other protected branches
+allowed_base_branches = ["main"]
+
+[update]
+method = "rebase"
