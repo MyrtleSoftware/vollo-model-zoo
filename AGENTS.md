@@ -168,7 +168,9 @@ features only: the wheels, `vollo-example` built from `$VOLLO_SDK/example`, and
   measured on the card, so unlike the VM's they include host↔accelerator IO.
   Hence its config is the zoo's suffixed with `-FPGA` (`V80-FPGA`,
   `benchmark/parse.py`'s `FPGA_SUFFIX`), which `report` and the website keep
-  apart from the VM's.
+  apart from the VM's. The VM's results are stored under the plain name (`V80`)
+  and labelled `-VM` (`VM_SUFFIX`) only when `parse` reads them, so the history
+  in past benchmark files stays one series.
   `Ok` adds a `hardware` object (`contiguous` and `spaced` run stats). Failures
   are recorded the way the VM records them (`AllocationError`, `SaveError`,
   `ValueError`), and an entry may also be `{"CompileError": msg}` (any other

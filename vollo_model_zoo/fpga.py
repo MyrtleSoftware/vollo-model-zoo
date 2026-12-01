@@ -40,39 +40,38 @@ from vollo_model_zoo import catalog, vm
 from vollo_model_zoo.parse import FPGA_SUFFIX
 from vollo_model_zoo.version import benchmark_version
 
+# Fields a card may report differently from the zoo: ignored when matching
+# hardware, then used in order to tell twin configs apart.
+_TIE_BREAKS = ("name", "clock_mhz")
+
 
 @beartype
 def _same_hardware(hw_config: vc.Config, name: str) -> bool:
     """
-    Whether `hw_config` is the zoo config `name`, ignoring name and clock.
+    Whether `hw_config` is the zoo config `name`, ignoring `_TIE_BREAKS`.
     """
     zoo_config = copy.copy(vm.CONFIGS[name])
-    zoo_config.name = hw_config.name
-    zoo_config.clock_mhz = hw_config.clock_mhz
+    for field in _TIE_BREAKS:
+        setattr(zoo_config, field, getattr(hw_config, field))
     return hw_config == zoo_config
 
 
 @beartype
 def detect_config(hw_config: vc.Config) -> str:
     """
-    The name of the one zoo config a card's hw config is. Never guesses: no
-    match, or several, is a ValueError.
+    The one zoo config a card's hw config is; no match, or several, is a
+    ValueError.
 
-    Configs are first matched on hardware alone, as a card's name and clock may
-    differ from the zoo's. Some zoo configs are the same hardware
-    (`V80` and `V80LL` differ only in clock, `IA-420f` and `NT400D11` only in
-    name), so those are told apart by what the card reports: its name, then its
-    clock. A tie-break that matches none of them is ignored rather than ruling
-    everything out.
+    Configs are matched on hardware alone, then twins (`V80`/`V80LL` differ in
+    clock, `IA-420f`/`NT400D11` in name) are told apart by `_TIE_BREAKS`. A
+    tie-break matching none of them is ignored.
     """
     matches = [name for name in vm.CONFIGS if _same_hardware(hw_config, name)]
 
-    for same in (
-        lambda config: config.name == hw_config.name,
-        lambda config: config.clock_mhz == hw_config.clock_mhz,
-    ):
-        if len(matches) > 1:
-            matches = [name for name in matches if same(vm.CONFIGS[name])] or matches
+    for field in _TIE_BREAKS:
+        value = getattr(hw_config, field)
+        same = [name for name in matches if getattr(vm.CONFIGS[name], field) == value]
+        matches = same or matches
 
     if len(matches) != 1:
         raise ValueError(

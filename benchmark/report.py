@@ -69,17 +69,6 @@ def _generate_report(input: Path, output: Path) -> int:
         write("")
         write("Compute latency for an approximately 1-million parameter model.")
         write("")
-<<<<<<< HEAD:benchmark/report.py
-        write(
-            "Note: These latencies are from a (near cycle-accurate) software "
-            "model but without IO (non-negligible for some models)"
-        )
-        write("")
-        write(
-            f"Every size of every model, over every version benchmarked, is "
-            f"plotted on the [benchmark website]({WEBSITE})."
-        )
-=======
         on_card = [x["config"].endswith(FPGA_SUFFIX) for x in records]
         if all(on_card):
             write(
@@ -97,7 +86,11 @@ def _generate_report(input: Path, output: Path) -> int:
                     f"Except the `*{FPGA_SUFFIX}` configurations: those latencies "
                     "are measured on a card, so they include host<->accelerator IO"
                 )
->>>>>>> bc4afaf (Address review: share VM results logic, trim CLI, differentiate card results):vollo_model_zoo/report.py
+        write("")
+        write(
+            f"Every size of every model, over every version benchmarked, is "
+            f"plotted on the [benchmark website]({WEBSITE})."
+        )
 
         for config, config_group in groupby(records, key=lambda x: x["config"]):
             write("")
