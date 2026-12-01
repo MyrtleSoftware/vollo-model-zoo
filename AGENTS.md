@@ -598,16 +598,5 @@ The table names pages, not URLs: `api` is
 
 ## Pull requests
 
-Myrtiak, Myrtle's merge bot, merges PRs here, not the merge button. Label an
-approved PR `ready-for-merge` and it joins the queue: Myrtiak rebases it if it
-is behind `main`, waits for the required checks, then merges it with a merge
-commit. Keep PR branches free of merge commits: rebase onto `main` instead.
-Make a chain of dependent PRs a GitHub native stack with `gh stack`, and land
-it through Myrtiak too: never `gh stack merge` or the merge button. Only the
-bottom PR of a stack can queue; label each layer once it is approved, and each
-queues when it reaches the bottom.
-
-Drafts run no CI. Open every PR as a draft (`gh pr create --draft`), because a
-PR opened ready starts CI at once, and mark it ready for review when it is. In
-a stack, keep the upper PRs in draft until the PR below them is queued, and
-leave rebasing to Myrtiak.
+Open PRs as drafts (`gh pr create --draft`): drafts run no CI, and a PR opened
+ready starts the self-hosted CI at once.
