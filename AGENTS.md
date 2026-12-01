@@ -595,3 +595,20 @@ The table names pages, not URLs: `api` is
 | What does real hardware measure?                  | benchmark-mlp, benchmark-cnn, benchmark-lstm              |
 | Compiler/runtime API signatures                   | api                                                       |
 | Did behaviour change in this release?             | release-notes, or `$SDK/CHANGELOG.md`                     |
+
+## Pull requests
+
+Myrtiak, Myrtle's merge bot, merges PRs here, not the merge button. Label an
+approved PR `ready-for-merge` and it joins the queue: Myrtiak rebases it if it
+is behind `main`, waits for the required checks, then merges it with a merge
+commit. Keep PR branches free of merge commits: rebase onto `main` instead.
+Make a chain of dependent PRs a GitHub native stack with `gh stack`. The
+**`gh-stack` skill** (`.claude/skills/gh-stack/`, vendored from GitHub) covers
+the CLI; the **`stacked-prs-myrtiak` skill**
+(`.claude/skills/stacked-prs-myrtiak/SKILL.md`) covers landing stacks through
+Myrtiak, and wins where the two disagree.
+
+Drafts, and PRs labelled `no-ci`, run no CI. Open every PR as a draft
+(`gh pr create --draft`), because a PR opened ready starts CI at once, and mark
+it ready for review when it is. In a stack, keep the upper PRs in draft until
+the PR below them is queued, and leave rebasing to Myrtiak.
