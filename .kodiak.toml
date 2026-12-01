@@ -1,6 +1,5 @@
 # Myrtiak, Myrtle's fork of the Kodiak merge bot, merges PRs here. Branch
-# protection on main decides what may merge; this file says how. See
-# .claude/skills/stacked-prs-myrtiak/SKILL.md.
+# protection on main decides what may merge; this file says how.
 version = 1
 
 [merge]
