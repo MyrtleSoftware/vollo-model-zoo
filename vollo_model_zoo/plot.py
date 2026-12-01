@@ -67,19 +67,19 @@ def _plot_config(model: str, config: str, group: pd.DataFrame, output_dir: str):
     """
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 10), sharex=True)
 
+    # Plot against each version's place in the sorted list, not the version
+    # string: matplotlib orders string ticks by first appearance, so a size
+    # first measured in a later version, plotted first, would move that
+    # version to the front of the axis.
+    versions = sorted(group["version"].unique(), key=parse_version)
+    position = {version: i for i, version in enumerate(versions)}
+
     for meta, sub_group in group.groupby("meta"):
-        ax1.plot(
-            sub_group["version"],
-            sub_group["latency_spaced"],
-            marker="o",
-            label=meta,
-        )
-        ax2.plot(
-            sub_group["version"],
-            sub_group["latency_contiguous"],
-            marker="o",
-            label=meta,
-        )
+        x = sub_group["version"].map(position)
+        ax1.plot(x, sub_group["latency_spaced"], marker="o", label=meta)
+        ax2.plot(x, sub_group["latency_contiguous"], marker="o", label=meta)
+
+    ax2.set_xticks(range(len(versions)), versions)
 
     ax1.set_title("Spaced Latency")
     ax1.set_ylabel("Latency (us)")
