@@ -1,3 +1,4 @@
+import time
 from collections import defaultdict
 from itertools import pairwise
 
@@ -6,7 +7,10 @@ from beartype import beartype
 from vollo_compiler import AllocationError, SaveError
 
 from vollo_model_zoo import catalog, vm
-from vollo_model_zoo.vm import CONFIGS, Ok, get_results
+from vollo_model_zoo.vm import CONFIGS, DEFAULT_CONFIG, Ok, get_results_by_size
+
+# How long compiling what `uv run zoo <model>` sweeps may take, in seconds.
+ZOO_SECONDS = 10
 
 
 def is_sorted(xs, *, key):
@@ -26,16 +30,28 @@ def test_models(model_name: str, config: str, monkeypatch):
     results: list[Ok] = []
     failures: list[AllocationError | SaveError] = []
 
-    for r in get_results(model_name, config=config):
-        match r:
-            case Ok():
-                results.append(r)
-            case AllocationError() | SaveError():
-                if config in ("V80", "V80LL"):
-                    raise r
-                failures.append(r)
-            case _:
-                raise ValueError(f"Unexpected result type: {type(r)}")
+    # Timed as it goes, so the limit on `zoo` below costs no extra compile.
+    zoo_seconds = 0.0
+    sweep = get_results_by_size(model_name, config=config)
+    while True:
+        start = time.perf_counter()
+        size, size_results = next(sweep, (None, []))
+        if size is None:
+            break
+        # `zoo` leaves the experimental sizes out unless asked.
+        if "_experimental" not in size:
+            zoo_seconds += time.perf_counter() - start
+
+        for r in size_results:
+            match r:
+                case Ok():
+                    results.append(r)
+                case AllocationError() | SaveError():
+                    if config in ("V80", "V80LL"):
+                        raise r
+                    failures.append(r)
+                case _:
+                    raise ValueError(f"Unexpected result type: {type(r)}")
 
     # Not fitting a smaller board is tolerated (above), but every size failing
     # only when each hit the activation-function limit `vm._too_small`
@@ -58,3 +74,12 @@ def test_models(model_name: str, config: str, monkeypatch):
 
     # There should be at least one result close to 1-mill parameters, aka the "baseline"
     assert any(0.95e6 < r.param_count < 1.05e6 for r in results)
+
+    # `uv run zoo <model>` is the first thing a customer runs, so its sweep
+    # compiles in seconds. A model that goes over needs a smaller sweep or
+    # `quick_compile`, not a higher limit. Only on the config `zoo` defaults
+    # to: this is a limit on what a customer waits for, not on the compiler.
+    if config == DEFAULT_CONFIG:
+        assert zoo_seconds < ZOO_SECONDS, (
+            f"zoo {model_name} compiles for {zoo_seconds:.1f}s"
+        )

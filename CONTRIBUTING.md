@@ -61,6 +61,9 @@ A model that isn't yet supported sets a top-level `EXPERIMENTAL = "why"`, which
 Every model must have a size ~1M parameters, the size the
 [benchmarks](./benchmark/README.md) compare models at.
 
+A model's whole sweep must compile in under 10 seconds on a `V80`, so that
+`uv run zoo <model>` answers quickly.
+
 ## Adding a model
 
 Besides the model file:
