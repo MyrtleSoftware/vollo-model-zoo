@@ -329,10 +329,25 @@ def get_results(model_name: str, config: str) -> Generator[Result]:
     run (see `sweep`), as built by its `instance`, and yield the results in
     order.
     """
+    for _, results in get_results_by_size(model_name, config):
+        yield from results
+
+
+@beartype
+def get_results_by_size(
+    model_name: str, config: str
+) -> Generator[tuple[dict, list[Result]]]:
+    """
+    As `get_results`, but one size at a time: the size as `SIZES` lists it,
+    and its results (several for a multi-model file).
+    """
     module = importlib.import_module(f"vollo_model_zoo.models.{model_name}")
-    for size in sweep(module.SIZES, config):
-        built = module.instance(**size, config=_config(config))
+    for size in module.SIZES:
+        arguments = next(sweep([size], config), None)
+        if arguments is None:
+            continue
+        built = module.instance(**arguments, config=_config(config))
         if "entries" in built:
-            yield from vollo_multi_model_info(**built, config=config)
+            yield size, vollo_multi_model_info(**built, config=config)
         else:
-            yield vollo_info(**built, config=config)
+            yield size, [vollo_info(**built, config=config)]
