@@ -25,10 +25,7 @@ jobs:
         # locked:  uv.lock, i.e. what `uv run zoo` users get, and what the
         #          weekly benchmark workflow moves to each new Vollo release.
         # minimum: every direct dependency at pyproject.toml's floor. Only
-        #          when the PR changes the dependencies, and with the models
-        #          compiled for one config: it tests the floors, not the
-        #          boards. Otherwise its steps are skipped and the job passes;
-        #          skipping the job itself would block the merge (.kodiak.toml).
+        #          when the PR changes the dependencies.
         deps: [locked, minimum]
 
     steps:
