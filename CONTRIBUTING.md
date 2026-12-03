@@ -92,6 +92,10 @@ We use `pre-commit` to ensure code quality and consistency. The hooks include:
 
 - `ruff check`: Lints Python code, including import order.
 - `ruff format`: Formats Python code.
+- `deptry`: Checks that every import is of a declared dependency, and that
+  what `zoo` runs imports only `[project] dependencies`.
+- `md-dead-link-check`: Checks the links in markdown files, to files and
+  headings in the repo and to the web.
 - `codespell`: Catches typos in all text files.
 
 To install the pre-commit hooks, run:
