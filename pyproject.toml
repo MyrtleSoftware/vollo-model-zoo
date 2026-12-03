@@ -1,12 +1,12 @@
 [project]
 name = "vollo-model-zoo"
-# Bump on any change that moves the benchmarks; see AGENTS.md.
+# Bump on any change that moves the benchmarks; see CONTRIBUTING.md.
 version = "0.8.0"
 description = "Exemplar models for the Vollo SDK "
 readme = "README.md"
 requires-python = ">=3.13"
 
-# Only what `zoo` needs is here, see "Minimum versions" in AGENTS.md
+# Only what `zoo` needs is here; every dependency has a floor, see CONTRIBUTING.md
 dependencies = [
   "vollo-compiler>=30.1.0",
   "vollo-torch>=30.1.0",
@@ -17,9 +17,6 @@ dependencies = [
 
 [project.scripts]
 zoo = "vollo_model_zoo.zoo:main"
-benchmark = "vollo_model_zoo.benchmark:main"
-plot = "vollo_model_zoo.plot:main"
-report = "vollo_model_zoo.report:main"
 
 [tool.uv]
 package = true
@@ -33,9 +30,11 @@ include = ["vollo_model_zoo*"]
 
 [tool.pytest.ini_options]
 addopts = "-v"
+# `benchmark/` is not installed, so the tests import it from the checkout.
+pythonpath = ["."]
 
 [dependency-groups]
-# The `benchmark`, `plot` and `report` commands: the weekly benchmark workflow.
+# What `benchmark/` imports: the weekly benchmark workflow.
 benchmarks = [
   "matplotlib>=3.9.2",
   "packaging>=24.0",
@@ -43,19 +42,25 @@ benchmarks = [
   "tqdm>=4.66.0",
 ]
 test = [
+  # The tests cover the benchmark tooling, so the suite needs its imports.
+  { include-group = "benchmarks" },
   # Reference implementations for the FLA ports' equivalence tests.
   "flash-linear-attention>=0.6.0",
   "numpy>=2.1.0",
-  "packaging>=24.0",
   "pytest>=9.0.2",
   # Unpickles the nanochat tokenizer that `test_nano_llm.py`'s checkpoint tests
   # decode with. Only reachable when the internal checkpoint mount is present.
   "tiktoken>=0.12.0",
+  # The reference `test_lightning_attn.py` compares against.
+  "transformers>=5.24.1",
 ]
 # Lint and editor tooling.
 dev = [
+  "deptry>=0.25.1",
+  "md-dead-link-check>=1.3.0",
   "pre-commit>=4.5.1",
   "ruff>=0.17.4",
+  "rumdl>=0.3.10",
   "ty>=0.0.101",
 ]
 
@@ -73,3 +78,32 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # A model's filename is its CLI name, hyphens included.
 "vollo_model_zoo/models/*.py" = ["N999"]
+
+[tool.deptry]
+# `uv run deptry vollo_model_zoo` holds the installed package to `[project]
+# dependencies`. The pre-commit hook's second run covers the tests and
+# `benchmark/`, which import the dependency groups.
+#
+# First party: the two packages, and the sibling nano-llm.py imports when run
+# as a script.
+known_first_party = ["benchmark", "mamba2", "vollo_model_zoo"]
+
+[tool.deptry.package_module_name_map]
+flash-linear-attention = "fla"
+
+[tool.rumdl]
+# The benchmark report is generated (`report.py`), not written.
+exclude = ["benchmark/README.md"]
+disable = ["MD076"]
+
+[tool.rumdl.MD033]
+# The README centres its experimental banners.
+allowed-elements = ["p"]
+
+[tool.rumdl.MD060]
+enabled = true
+style = "aligned"
+
+[tool.rumdl.MD013]
+# Code and compiler output are shown as they are.
+code-blocks = false

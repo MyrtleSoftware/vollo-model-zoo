@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from itertools import groupby
 from pathlib import Path
@@ -6,14 +7,14 @@ from pathlib import Path
 from beartype import beartype
 from beartype.typing import Optional
 
-from vollo_model_zoo.parse import parse_records_from_json
-from vollo_model_zoo.version import describe_version
+from benchmark.parse import parse_records_from_json
+from benchmark.version import describe_version
 
 
 @beartype
 def main() -> int:
     """
-    Entry point for 'report' command.
+    Entry point: `python -m benchmark.report`.
     """
     parser = argparse.ArgumentParser(description="Generate report from benchmarks")
 
@@ -23,7 +24,7 @@ def main() -> int:
         help="JSON input file",
     )
 
-    mk_default_output = "./benchmarks/README.md"
+    mk_default_output = "./benchmark/README.md"
     parser.add_argument(
         "--output",
         type=Path,
@@ -35,7 +36,7 @@ def main() -> int:
         "--plots",
         type=Path,
         nargs="+",
-        help="Optional plot image files to include in the report (relative paths)",
+        help="Optional plot image files to include in the report",
     )
 
     args = parser.parse_args()
@@ -108,7 +109,9 @@ def _generate_report(input: Path, output: Path, plots: Optional[list[Path]]) -> 
             write("<details>")
             write(f"<summary>{plot.stem}</summary>")
             write("")
-            write(f"![{plot.stem}](../{plot})")
+            # Linked relative to the report, wherever it was run from.
+            link = os.path.relpath(plot, output.parent)
+            write(f"![{plot.stem}]({link})")
             write("")
             write("</details>")
 

@@ -180,10 +180,11 @@ def instance(
     mlp_dim: int,
     n_layers: int,
     vocab_size: int,
+    # No default: a size with fp8 weights has to declare `_features=["fp8"]`.
+    ffn_fp8: bool,
     config: vollo_compiler.Config,
     distributed_norm: bool = False,
     ssm_fp32: bool = True,
-    ffn_fp8: bool = True,
     boards: int = 1,
 ) -> dict:
     # Split the model's heads across the cores of whichever config we compile

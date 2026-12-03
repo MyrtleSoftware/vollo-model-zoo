@@ -52,9 +52,8 @@ def benchmark_version(vollo: Optional[str] = None, zoo: Optional[str] = None) ->
     """
     The combined `<vollo>+zoo.<zoo>` version identifying a benchmark run.
 
-    Both parts default to what is installed. The benchmark workflow builds the
-    same string in shell, reading the zoo version from `pyproject.toml`; keep
-    the two in step.
+    Both parts default to what is installed. The benchmark workflow names its
+    output file with this function.
     """
     vollo = vollo_version() if vollo is None else vollo
     zoo = zoo_version() if zoo is None else zoo
