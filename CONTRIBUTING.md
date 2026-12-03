@@ -96,6 +96,7 @@ We use `pre-commit` to ensure code quality and consistency. The hooks include:
   what `zoo` runs imports only `[project] dependencies`.
 - `md-dead-link-check`: Checks the links in markdown files, to files and
   headings in the repo and to the web.
+- `rumdl`: Lints and formats markdown.
 - `codespell`: Catches typos in all text files.
 
 To install the pre-commit hooks, run:
