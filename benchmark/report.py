@@ -7,14 +7,14 @@ from pathlib import Path
 from beartype import beartype
 from beartype.typing import Optional
 
-from benchmark.src.parse import parse_records_from_json
-from benchmark.src.version import describe_version
+from benchmark.parse import parse_records_from_json
+from benchmark.version import describe_version
 
 
 @beartype
 def main() -> int:
     """
-    Entry point: `python -m benchmark.src.report`.
+    Entry point: `python -m benchmark.report`.
     """
     parser = argparse.ArgumentParser(description="Generate report from benchmarks")
 

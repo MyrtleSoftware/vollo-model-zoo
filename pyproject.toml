@@ -30,11 +30,11 @@ include = ["vollo_model_zoo*"]
 
 [tool.pytest.ini_options]
 addopts = "-v"
-# `benchmark/src/` is not installed, so the tests import it from the checkout.
+# `benchmark/` is not installed, so the tests import it from the checkout.
 pythonpath = ["."]
 
 [dependency-groups]
-# What `benchmark/src/` imports: the weekly benchmark workflow.
+# What `benchmark/` imports: the weekly benchmark workflow.
 benchmarks = [
   "matplotlib>=3.9.2",
   "packaging>=24.0",
@@ -82,7 +82,7 @@ ignore = [
 [tool.deptry]
 # `uv run deptry vollo_model_zoo` holds the installed package to `[project]
 # dependencies`. The pre-commit hook's second run covers the tests and
-# `benchmark/src/`, which import the dependency groups.
+# `benchmark/`, which import the dependency groups.
 #
 # First party: the two packages, and the sibling nano-llm.py imports when run
 # as a script.

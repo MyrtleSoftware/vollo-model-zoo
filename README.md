@@ -871,7 +871,7 @@ A few things to be aware of:
 ## Other utilities
 
 Alongside the primary `zoo` command, the tooling behind the benchmarks is in
-[`benchmark/src/`](./benchmark/src). It is not installed with the zoo, so run it
+[`benchmark/`](./benchmark). It is not installed with the zoo, so run it
 from a checkout of this repo. Its dependencies are in the `benchmarks` group,
 hence the `--group benchmarks`:
 
@@ -879,7 +879,7 @@ hence the `--group benchmarks`:
   in the zoo run:
 
   ```fish
-  uv run --group benchmarks python -m benchmark.src.benchmark \
+  uv run --group benchmarks python -m benchmark.benchmark \
     --json_output ./benchmark/data/my-benchmark.json
   ```
 
@@ -890,13 +890,13 @@ hence the `--group benchmarks`:
 - To plot multiple benchmark JSON files run:
 
   ```fish
-  uv run --group benchmarks python -m benchmark.src.plot ./benchmark/data/*.json
+  uv run --group benchmarks python -m benchmark.plot ./benchmark/data/*.json
   ```
 
 - To generate a markdown report from the benchmarks and (optionally) plots run:
 
   ```fish
-  uv run --group benchmarks python -m benchmark.src.report \
+  uv run --group benchmarks python -m benchmark.report \
     ./benchmark/data/my-benchmark.json --plots ./benchmark/data/plots/*.svg
   ```
 

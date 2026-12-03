@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from benchmark.src import plot
+from benchmark import plot
 
 
 def test_versions_stay_in_order_when_a_size_starts_later(

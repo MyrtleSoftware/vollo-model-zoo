@@ -8,7 +8,7 @@ from pathlib import Path
 from beartype import beartype
 from tqdm import tqdm
 
-from benchmark.src.version import benchmark_version, describe_version
+from benchmark.version import benchmark_version, describe_version
 from vollo_model_zoo import catalog
 from vollo_model_zoo.vm import (
     CONFIGS,
@@ -20,7 +20,7 @@ from vollo_model_zoo.vm import (
 @beartype
 def main() -> int:
     """
-    Entry point: `python -m benchmark.src.benchmark`.
+    Entry point: `python -m benchmark.benchmark`.
     """
     # Identifies the run by both the compiler and the zoo, so that changing a
     # model is as much a reason to re-benchmark as a new SDK release is.
