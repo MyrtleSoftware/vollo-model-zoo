@@ -14,8 +14,14 @@ from torch import nn
 
 
 class GRU(nn.Module):
+    @beartype
     def __init__(
-        self, input_size, hidden_size, num_layers=1, bias=True, fp32: bool = False
+        self,
+        input_size: int,
+        hidden_size: int,
+        num_layers: int = 1,
+        bias: bool = True,
+        fp32: bool = False,
     ):
         """
         GRU (Gated Recurrent Unit) network.
@@ -24,7 +30,8 @@ class GRU(nn.Module):
                num_layers:           Number of recurrent layers
                input_size:           The number of expected features in the input x
                hidden_size:          The number of features in the hidden state h
-               bias:                 Whether to use bias in the LSTM layers
+               bias:                 Whether to use bias in the GRU layers
+               fp32:                 Whether to update the hidden state in fp32
         """
         super().__init__()
 
