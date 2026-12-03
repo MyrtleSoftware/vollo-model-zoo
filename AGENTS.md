@@ -268,7 +268,9 @@ at a time with `catalog.build(model, name, config)`. So:
 
 `tests/test_models.py` enforces on every model:
 
-- At least one yielded `Ok` result.
+- At least one yielded `Ok` result. The one exception: a smaller board on
+  which every size hits the activation-function limit `vm._too_small`
+  converts is skipped.
 - A sweep monotonic in `param_count` **or** `latency_spaced` — order `SIZES`
   accordingly. A multi-model file's entries are each checked as a sweep of
   their own.
