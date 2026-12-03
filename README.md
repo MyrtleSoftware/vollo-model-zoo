@@ -31,6 +31,13 @@ Models in the zoo include:
 |                       | [Gated DeltaProduct](#gated-deltaproduct)             | [`gated-deltaproduct.py`](./vollo_model_zoo/models/gated-deltaproduct.py)                                                                             |
 |                       | [Kimi Delta Attention](#kimi-delta-attention)         | [`kda.py`](./vollo_model_zoo/models/kda.py)                                                                                                           |
 |                       | [Gated DeltaNet 2](#gated-deltanet-2)                 | [`gdn2.py`](./vollo_model_zoo/models/gdn2.py)                                                                                                         |
+| **Linear attention**  | [Linear attention](#linear-attention)                 | [`linear-attn.py`](./vollo_model_zoo/models/linear-attn.py)                                                                                           |
+|                       | [Gated Linear Attention](#gated-linear-attention-gla) | [`gla.py`](./vollo_model_zoo/models/gla.py)                                                                                                           |
+|                       | [Simple GLA](#simple-gla)                             | [`simple-gla.py`](./vollo_model_zoo/models/simple-gla.py)                                                                                             |
+|                       | [Based](#based)                                       | [`based.py`](./vollo_model_zoo/models/based.py)                                                                                                       |
+| **Retention**         | [RetNet](#retnet-multi-scale-retention)               | [`multiscale-retention.py`](./vollo_model_zoo/models/multiscale-retention.py)                                                                         |
+|                       | [YOCO gated retention](#yoco-gated-retention)         | [`yoco-gated-retention.py`](./vollo_model_zoo/models/yoco-gated-retention.py)                                                                         |
+|                       | [Lightning Attention](#lightning-attention)           | [`lightning-attn.py`](./vollo_model_zoo/models/lightning-attn.py)                                                                                     |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
@@ -596,6 +603,116 @@ Code/model: [`gdn2.py`](./vollo_model_zoo/models/gdn2.py)
 
 The erase gate only ever multiplies `k`, and the write gate `v`, so both are
 applied before the `Scan` and the recurrence is KDA's.
+
+### Linear attention
+
+Code/model: [`linear-attn.py`](./vollo_model_zoo/models/linear-attn.py)
+([FLA port](#fla-ports))
+
+[Linear attention](https://arxiv.org/abs/2006.16236) is the simplest member of
+the family. Queries and keys pass through a feature map, then each head keeps a
+running sum `S += k v^T` and reads it as `S^T q`; there is no decay, gate or
+delta rule. The file takes FLA's `elementwise_product` (the default), `t2r`,
+`elu`, `relu` and `identity` feature maps, grouped-query attention
+(`num_kv_heads`) and query/key normalisation. FLA's `hedgehog` and `dpfp`
+feature maps and `do_feature_map_norm` are not ported.
+
+The state only ever grows, so `fp32` matters even without a decay: in `bf16`, a
+small write into a large state is rounded away.
+
+### Gated Linear Attention (GLA)
+
+Code/model: [`gla.py`](./vollo_model_zoo/models/gla.py)
+([FLA port](#fla-ports))
+
+[Gated Linear Attention](https://arxiv.org/abs/2312.06635) adds a forget gate
+to [linear attention](#linear-attention): `S = diag(exp(g)) S + k v^T`, read as
+`S^T q`. The gate `g` is data-dependent and different for each key dimension.
+The file implements FLA's options, including grouped-query attention, short
+convolutions, feature maps, output-gate variants and gate clamping.
+
+`logsigmoid` is unsupported, so the gate is written with the identity
+`logsigmoid(x) / n = softplus(-x) / -n`. Its `feature_map` accepts only relu,
+sigmoid and silu/swish, to stay within the activation-function budget.
+
+### Simple GLA
+
+Code/model: [`simple-gla.py`](./vollo_model_zoo/models/simple-gla.py)
+([FLA port](#fla-ports))
+
+FLA's Simple GLA is [GLA](#gated-linear-attention-gla) with one forget gate per
+head instead of one per key dimension.
+
+The file shows FLA's short convolutions as `PaddedConv1d`, and grouped-query
+attention (`num_kv_heads`) as a selection of key and value head slices.
+
+### Based
+
+Code/model: [`based.py`](./vollo_model_zoo/models/based.py)
+([FLA port](#fla-ports))
+
+[Based](https://arxiv.org/abs/2402.18668) is linear attention with a feature
+map that approximates softmax attention: a second-order Taylor map, chosen so
+that `phi(q) . phi(k)` is `1 + s + s^2 / 2` for the scaled dot product `s`. One
+state accumulates `phi(k) v^T` and a second accumulates `phi(k)` for the
+denominator; nothing ever decays. Only causal attention is ported.
+
+The file computes the feature map as the product of two affine maps with
+constant matrices, `(A x + a) * (B x + b)`, in place of FLA's slices, squares
+and concatenation. It also shows a `Scan` with two states, passed as a list.
+
+### RetNet (multi-scale retention)
+
+Code/model: [`multiscale-retention.py`](./vollo_model_zoo/models/multiscale-retention.py)
+([FLA port](#fla-ports))
+
+[RetNet](https://arxiv.org/abs/2307.08621) replaces softmax attention with
+_retention_: linear attention with a fixed decay per head,
+`gamma = 1 - 2^(-5-h)`, and rotary position embeddings (RoPE) on the queries
+and keys.
+
+RoPE rotates `q` and `k` by an angle proportional to their position, which a
+stream would have to count, and Vollo has no `sin` or `cos`. The file instead
+carries RoPE's _phasor_, the `cos` and `sin` of the current position's angles,
+as a second state: each step turns it by one fixed rotation and renormalises
+it, so rounding cannot grow it over an unbounded stream.
+
+Keep the default `fp32=True` for this model: in `bf16`, `gamma` rounds to 1 from
+the fifth head on, and the phasor drifts.
+
+### YOCO gated retention
+
+Code/model: [`yoco-gated-retention.py`](./vollo_model_zoo/models/yoco-gated-retention.py)
+([FLA port](#fla-ports))
+
+[YOCO](https://arxiv.org/abs/2405.05254) ("You Only Cache Once") is a
+decoder-decoder architecture whose self-decoder uses _gated retention_:
+[RetNet](#retnet-multi-scale-retention)'s retention with the fixed decay
+replaced by a data-dependent one per head. The file ports this layer; YOCO's
+cross-decoder, which attends over an unbounded shared KV cache, is not ported.
+
+RoPE is carried as a phasor state, as in RetNet. The file adds a `head_dim`
+argument to set the head width independently of `hidden_size / num_heads`; left
+unset, the layer is FLA's.
+
+### Lightning Attention
+
+Code/model: [`lightning-attn.py`](./vollo_model_zoo/models/lightning-attn.py)
+([FLA port](#fla-ports))
+
+[Lightning Attention](https://arxiv.org/abs/2501.08313) is MiniMax-01's
+linear-attention layer. Each head's state decays by a constant,
+`S = exp(-slope) S + k v^T`, and is read as `S^T q`. The per-head slopes follow
+MiniMax's schedule over `layer_idx` and `num_hidden_layers`, so that deeper
+layers forget more slowly.
+
+FLA has only the kernel, so the file ports transformers'
+`MiniMaxLightningAttention` and takes its arguments and state dict instead of
+FLA's. The checkpoint must come from the `layer_idx` the zoo layer was built
+with.
+
+Keep the default `fp32=True` for this model: in `bf16`, the slowest head's decay
+rounds to 1 from halfway through the layers on.
 
 ## FLA ports
 
