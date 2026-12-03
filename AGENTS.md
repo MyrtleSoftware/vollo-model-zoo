@@ -1,13 +1,9 @@
 # AGENTS.md
 
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) first: it has the rules for a model
+Read [@CONTRIBUTING.md](./CONTRIBUTING.md) first: it has the rules for a model
 file, its sizes, the tests, the SDK version and when to bump the zoo's version.
 This file adds what you need in order to work in the code and is not obvious
 from reading it.
-
-<!-- Claude Code loads the file named on the next line along with this one. -->
-
-@CONTRIBUTING.md
 
 The zoo is PyTorch models compiled with the Vollo SDK and measured on its VM:
 no FPGA, no `vollo-rt`. What the compiler supports is the SDK docs' to say
