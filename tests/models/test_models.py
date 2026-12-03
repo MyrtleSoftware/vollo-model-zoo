@@ -1,3 +1,4 @@
+import os
 import time
 from collections import defaultdict
 from itertools import pairwise
@@ -23,8 +24,11 @@ _MODELS = catalog.models()
 # On three of the five configs, as the other two compile the same programs:
 # V80LL as V80, and NT400D11 as IA-420f, cycle for cycle in the benchmarks,
 # which still measure all five every week.
-_CONFIGS = ["V80", "IA-420f", "IA-840f"]
-assert set(_CONFIGS) <= set(CONFIGS)
+#
+# `ZOO_TEST_CONFIGS` picks others, comma-separated: CI's minimum-versions leg
+# tests one.
+_CONFIGS = (os.environ.get("ZOO_TEST_CONFIGS") or "V80,IA-420f,IA-840f").split(",")
+assert set(_CONFIGS) <= set(CONFIGS), _CONFIGS
 
 
 @pytest.mark.parametrize("config", _CONFIGS)
