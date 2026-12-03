@@ -611,33 +611,6 @@ SIZES = [
         fp32=False,
         layers=2,
     ),
-    dict(
-        hidden_size=448,
-        num_heads=6,
-        expand_k=172032 / 448 / 448,
-        expand_v=172032 / 448 / 448,
-        num_slots=64,
-        fp32=True,
-        layers=2,
-    ),
-    dict(
-        hidden_size=1024,
-        num_heads=12,
-        expand_k=768 / 1024,
-        expand_v=768 / 1024,
-        num_slots=64,
-        fp32=False,
-        layers=1,
-    ),
-    dict(
-        hidden_size=1024,
-        num_heads=12,
-        expand_k=768 / 1024,
-        expand_v=768 / 1024,
-        num_slots=64,
-        fp32=True,
-        layers=1,
-    ),
 ]
 
 
