@@ -488,7 +488,7 @@ model. Vollo computes in `bf16` by default but the NanoLLM model uses:
   error accumulation over long sequences with the minimal overhead.
 
 To convert a trained nanochat-style checkpoint to this model's state dict, see
-`convert_state_dict` in [the tests](./tests/test_nano_llm.py). The tests also
+`convert_state_dict` in [the tests](./tests/models/test_nano_llm.py). The tests also
 include a demo with 140M parameter trained model with simple greedy-decoding.
 Note that the trained checkpoint test reads an internal Myrtle mount
 and skip when it isn't there.

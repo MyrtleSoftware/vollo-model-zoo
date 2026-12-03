@@ -69,7 +69,7 @@ Besides the model file:
   the architecture and what the file shows about Vollo, in the table's order.
 - If the model has a reference implementation, add a test that the zoo's model
   computes the same and loads its weights, like
-  [`test_gru.py`](./tests/test_gru.py).
+  [`test_gru.py`](./tests/models/test_gru.py).
 - Bump the version (see [Versioning](#versioning)).
 
 ## Development dependencies

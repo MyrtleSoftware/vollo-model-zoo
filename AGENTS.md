@@ -46,9 +46,11 @@ benchmark/
   README.md      the generated report; do not edit by hand
   data/          the generated results and plots; do not edit by hand
 tests/
-  test_models.py   every model on every config
-  test_catalog.py  the model file contract
-  test_<model>.py  a model against its reference implementation
+  models/
+    test_models.py   every model on every config
+    test_<model>.py  a model against its reference implementation
+  benchmark/         the benchmark tooling
+  test_catalog.py    the model file contract
 ```
 
 ## The harness
