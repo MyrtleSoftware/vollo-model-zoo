@@ -52,9 +52,13 @@ test = [
   # Unpickles the nanochat tokenizer that `test_nano_llm.py`'s checkpoint tests
   # decode with. Only reachable when the internal checkpoint mount is present.
   "tiktoken>=0.12.0",
+  # The reference `test_lightning_attn.py` compares against.
+  "transformers>=5.24.1",
 ]
 # Lint and editor tooling.
 dev = [
+  "deptry>=0.25.1",
+  "md-dead-link-check>=1.3.0",
   "pre-commit>=4.5.1",
   "ruff>=0.17.4",
   "ty>=0.0.101",
@@ -74,3 +78,14 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # A model's filename is its CLI name, hyphens included.
 "vollo_model_zoo/models/*.py" = ["N999"]
+
+[tool.deptry]
+# `uv run deptry vollo_model_zoo` holds what `zoo` runs to `[project]
+# dependencies`. The benchmark tooling is left out, as it imports the
+# `benchmarks` group; the pre-commit hook's second run covers it and the tests.
+extend_exclude = ["vollo_model_zoo/benchmark\\.py", "vollo_model_zoo/plot\\.py"]
+# The package itself, and the sibling nano-llm.py imports when run as a script.
+known_first_party = ["mamba2", "vollo_model_zoo"]
+
+[tool.deptry.package_module_name_map]
+flash-linear-attention = "fla"

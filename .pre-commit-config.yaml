@@ -13,6 +13,29 @@ repos:
         entry: uv run --no-sync ruff format
         language: system
         types_or: [python, pyi]
+      # Imports against declared dependencies, in two runs. The first holds
+      # what `zoo` runs to `[project] dependencies` (see `[tool.deptry]`). The
+      # second holds the tests and benchmark tooling to what is declared in
+      # any group, so nothing is imported that is only installed transitively.
+      - id: deptry
+        name: deptry
+        entry: >-
+          sh -c 'uv run --no-sync deptry vollo_model_zoo &&
+          uv run --no-sync deptry tests vollo_model_zoo
+          --exclude "\.venv" --ignore DEP002,DEP004'
+        language: system
+        pass_filenames: false
+        files: \.py$|^pyproject\.toml$
+      # Links in markdown: files and headings in the repo, and web links.
+      # `always_run`, as renaming a file breaks the links to it. A commit
+      # checks the web links of the markdown files it changes; `--all-files`
+      # (as CI runs) checks them all.
+      - id: md-dead-link-check
+        name: md-dead-link-check
+        entry: uv run --no-sync md-dead-link-check --hook
+        language: system
+        types: [markdown]
+        always_run: true
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.1
     hooks:
