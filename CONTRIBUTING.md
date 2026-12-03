@@ -45,39 +45,30 @@ SIZES = [
 without importing it: `uv run python -m vollo_model_zoo.catalog` lists every
 model's sizes as JSON.
 
-- A size is named after its arguments in the order they are written
-  (`hidden_size512-fp8_weightsTrue`), so reordering or adding an argument
+- A size is named after its arguments in the order they are written (e.g.
+  `hidden_size512-fp8_weightsTrue`), so reordering or adding an argument
   renames it.
 - Keys starting with `_` are not arguments, but say when the size is swept:
-  - `_features`: the compiler features the config must provide, e.g.
-    `["fp8"]` for a size using fp8 weights; a config that lacks them doesn't
-    run the size;
+  - `_features`: the compiler features the config must provide, e.g. `["fp8"]`
+    for a size using fp8 weights; a config that lacks them doesn't run the
+    size;
   - `_experimental="why"`: the size is swept only with `zoo --experimental`,
     and is left out of the benchmarks.
 
 A model that isn't yet supported sets a top-level `EXPERIMENTAL = "why"`, which
 `zoo` asks for `--experimental` to run. It is still benchmarked.
 
-The tests hold every model's sweep to the following:
-
-- One size has between 0.95M and 1.05M parameters: the size the
-  [benchmarks](./benchmarks/README.md) compare models at.
-- The sizes are in order of parameter count, or of latency.
-- Every size fits the `V80` and `V80LL` configs. A size too big for a smaller
-  board is left out of that board's results.
-
-Beyond that, pair sizes to show what a choice costs (fp32 against bf16, one
-layer against two).
+Every model must have a size ~1M parameters, the size the
+[benchmarks](./benchmarks/README.md) compare models at.
 
 ## Adding a model
 
 Besides the model file:
 
-- Add a row to the table in [`README.md`](./README.md) and a section
-  describing the architecture and what the file shows about Vollo, in the
-  table's order.
-- If the model has a reference implementation, add a test that the zoo's
-  model computes the same and loads its weights, like
+- Add a row to the table in [`README.md`](./README.md) and a section describing
+  the architecture and what the file shows about Vollo, in the table's order.
+- If the model has a reference implementation, add a test that the zoo's model
+  computes the same and loads its weights, like
   [`test_gru.py`](./tests/test_gru.py).
 - Bump the version (see [Versioning](#versioning)).
 
