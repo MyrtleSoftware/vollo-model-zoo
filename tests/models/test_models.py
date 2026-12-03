@@ -17,15 +17,21 @@ def is_sorted(xs, *, key):
     return all(a <= b for a, b in pairwise(map(key, xs)))
 
 
-# Every model, including experimental, is tested on every config
+# Every model, including experimental, is tested.
 _MODELS = catalog.models()
 
+# On three of the five configs, as the other two compile the same programs:
+# V80LL as V80, and NT400D11 as IA-420f, cycle for cycle in the benchmarks,
+# which still measure all five every week.
+_CONFIGS = ["V80", "IA-420f", "IA-840f"]
+assert set(_CONFIGS) <= set(CONFIGS)
 
-@pytest.mark.parametrize("config", [*CONFIGS])
+
+@pytest.mark.parametrize("config", _CONFIGS)
 @pytest.mark.parametrize("model_name", _MODELS)
 @beartype
 def test_models(model_name: str, config: str, monkeypatch):
-    # Experimental sizes too, on every config that can run them.
+    # Experimental sizes too, on every tested config that can run them.
     monkeypatch.setattr(vm, "sweep_experimental", True)
     results: list[Ok] = []
     failures: list[AllocationError | SaveError] = []
