@@ -9,6 +9,8 @@ between files in an editor. Hence, each model file should not directly import
 any `vollo_model_zoo` components: it runs by itself with `uv run <file>.py`,
 which installs just the PyPI packages listed in its header.
 
+### File structure
+
 A model file is `vollo_model_zoo/models/<name>.py`, and `<name>` is what
 `uv run zoo <name>` runs. [`mlp.py`](./vollo_model_zoo/models/mlp.py) is the
 minimal example. Top to bottom, a file has:
