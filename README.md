@@ -26,6 +26,11 @@ Models in the zoo include:
 |                       | [Nano LLM](#nano-llm)                                 | [`nano-llm.py`](./vollo_model_zoo/models/nano-llm.py)                                                                                                 |
 | **Softmax attention** | [Sliding window attention](#sliding-window-attention) | [`swa.py`](./vollo_model_zoo/models/swa.py)                                                                                                           |
 |                       | [AlphaQubit](#alphaqubit)                             | [`alphaqubit.py`](./vollo_model_zoo/models/alphaqubit.py)                                                                                             |
+| **Delta rule**        | [Gated DeltaNet](#gated-deltanet)                     | [`gated-deltanet.py`](./vollo_model_zoo/models/gated-deltanet.py)                                                                                     |
+|                       | [DeltaNet](#deltanet)                                 | [`delta-net.py`](./vollo_model_zoo/models/delta-net.py)                                                                                               |
+|                       | [Gated DeltaProduct](#gated-deltaproduct)             | [`gated-deltaproduct.py`](./vollo_model_zoo/models/gated-deltaproduct.py)                                                                             |
+|                       | [Kimi Delta Attention](#kimi-delta-attention)         | [`kda.py`](./vollo_model_zoo/models/kda.py)                                                                                                           |
+|                       | [Gated DeltaNet 2](#gated-deltanet-2)                 | [`gdn2.py`](./vollo_model_zoo/models/gdn2.py)                                                                                                         |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
@@ -516,6 +521,81 @@ step takes a group of six measurement cycles, attention shares information
 between the stabilisers, and a recurrent state per stabiliser (Griffin's
 RG-LRU) carries history from one step to the next. At the end of an experiment
 a separate readout network predicts whether the logical qubit flipped.
+
+### Gated DeltaNet
+
+Code/model: [`gated-deltanet.py`](./vollo_model_zoo/models/gated-deltanet.py)
+([FLA port](#fla-ports))
+
+[Gated DeltaNet](https://arxiv.org/abs/2412.06464) combines Mamba-2's gated
+decay with the delta rule. Each head keeps a matrix state. Every token, the
+state decays by a data-dependent scalar, then the delta rule reads what the
+state already holds for the current key and writes back only the error:
+`S += k (beta (v - S^T k))^T`. The output `S^T q` goes through a per-head
+RMSNorm and an output gate.
+
+This model shows how to take both of a step's reads, `S^T q` and `S^T k`,
+from the old state in one matrix multiply, and how to exponentiate the gate in
+`fp32` so that a decay close to 1 is not rounded to 1. With `num_v_heads` it
+also shows Grouped Value Attention.
+
+### DeltaNet
+
+Code/model: [`delta-net.py`](./vollo_model_zoo/models/delta-net.py)
+([FLA port](#fla-ports))
+
+[DeltaNet](https://arxiv.org/abs/2406.06484) is the ungated ancestor of
+[Gated DeltaNet](#gated-deltanet): the same delta-rule write, but the state
+never decays. The file takes FLA's options, including a fixed or learned write
+strength (`use_beta`), an output gate, and the choice of query/key activation
+and normalisation.
+
+It also shows unsupported ops written in a supported form: FLA's elu + 1 is a
+`torch.where`, and the L1 norm's `|x|` is `torch.maximum(x, -x)`.
+
+### Gated DeltaProduct
+
+Code/model: [`gated-deltaproduct.py`](./vollo_model_zoo/models/gated-deltaproduct.py)
+([FLA port](#fla-ports))
+
+[DeltaProduct](https://arxiv.org/abs/2502.10297) generalises
+[Gated DeltaNet](#gated-deltanet). After decaying the state once per token, it
+applies `num_householder` (by default 2) delta-rule writes in sequence, each a
+Householder-like factor `I - beta k k^T`. By default `beta` can reach 2, so a
+factor can have a negative eigenvalue, which helps state tracking.
+
+Each write depends on the one before it, yet the step still reads the old state
+only once: dot products between the keys correct the later writes and the
+output. An extra write therefore costs little in the recurrence; most of the
+extra latency comes from the wider k, v and beta projections.
+
+### Kimi Delta Attention
+
+Code/model: [`kda.py`](./vollo_model_zoo/models/kda.py)
+([FLA port](#fla-ports))
+
+Kimi Delta Attention (KDA) is the linear-attention layer of
+[Kimi Linear](https://arxiv.org/abs/2510.26692). It is
+[Gated DeltaNet](#gated-deltanet) with a finer forget gate: each head decays its
+state separately along every key dimension, rather than by one scalar.
+
+The file shows a parameter stored in the shape Vollo needs: a parameter cannot
+be reshaped in `forward`, so `A_log` is held per key lane and a load hook
+repeats FLA's per-head values (the zoo therefore counts slightly more parameters
+than FLA).
+
+### Gated DeltaNet 2
+
+Code/model: [`gdn2.py`](./vollo_model_zoo/models/gdn2.py)
+([FLA port](#fla-ports))
+
+[Gated DeltaNet-2](https://github.com/NVlabs/GatedDeltaNet-2) is
+[Kimi Delta Attention](#kimi-delta-attention) with the delta rule's strength
+`beta` split in two, an erase gate `b` for each key dimension and a write gate
+`w` for each value dimension: `S = diag(exp(g)) S + k (w * v - S^T (b * k))^T`.
+
+The erase gate only ever multiplies `k`, and the write gate `v`, so both are
+applied before the `Scan` and the recurrence is KDA's.
 
 ## FLA ports
 
