@@ -48,9 +48,9 @@ def test_versions_sort_chronologically():
 @beartype
 def test_installed_zoo_version_matches_pyproject():
     """
-    The benchmark workflow reads the zoo version from `pyproject.toml` while
-    `benchmark` reads it from the installed package; they have to agree or the
-    two would name different files. A failure here is usually a stale venv.
+    The benchmark file is named after the installed package's version, which
+    has to be `pyproject.toml`'s or a bump there would not start a new file. A
+    failure here is usually a stale venv.
     """
     pyproject = Path(__file__).parent.parent / "pyproject.toml"
 
