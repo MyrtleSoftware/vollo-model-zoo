@@ -30,11 +30,11 @@ include = ["vollo_model_zoo*"]
 
 [tool.pytest.ini_options]
 addopts = "-v"
-# `benchmarking/` is not installed, so the tests import it from the checkout.
+# `benchmark/src/` is not installed, so the tests import it from the checkout.
 pythonpath = ["."]
 
 [dependency-groups]
-# What `benchmarking/` imports: the weekly benchmark workflow.
+# What `benchmark/src/` imports: the weekly benchmark workflow.
 benchmarks = [
   "matplotlib>=3.9.2",
   "packaging>=24.0",
@@ -82,18 +82,18 @@ ignore = [
 [tool.deptry]
 # `uv run deptry vollo_model_zoo` holds the installed package to `[project]
 # dependencies`. The pre-commit hook's second run covers the tests and
-# `benchmarking/`, which import the dependency groups.
+# `benchmark/src/`, which import the dependency groups.
 #
 # First party: the two packages, and the sibling nano-llm.py imports when run
 # as a script.
-known_first_party = ["benchmarking", "mamba2", "vollo_model_zoo"]
+known_first_party = ["benchmark", "mamba2", "vollo_model_zoo"]
 
 [tool.deptry.package_module_name_map]
 flash-linear-attention = "fla"
 
 [tool.rumdl]
 # The benchmark report is generated (`report.py`), not written.
-exclude = ["benchmarks/README.md"]
+exclude = ["benchmark/data/README.md"]
 disable = ["MD076"]
 
 [tool.rumdl.MD033]
