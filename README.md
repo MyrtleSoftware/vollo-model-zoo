@@ -47,7 +47,7 @@ Models in the zoo include:
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
-a read of the [benchmarks](./benchmarks/README.md) for a quick latency
+a read of the [benchmarks](./benchmark/data/README.md) for a quick latency
 reference.
 
 ## ⚡ Quick start
@@ -871,7 +871,7 @@ A few things to be aware of:
 ## Other utilities
 
 Alongside the primary `zoo` command, the tooling behind the benchmarks is in
-[`benchmarking/`](./benchmarking). It is not installed with the zoo, so run it
+[`benchmark/src/`](./benchmark/src). It is not installed with the zoo, so run it
 from a checkout of this repo. Its dependencies are in the `benchmarks` group,
 hence the `--group benchmarks`:
 
@@ -879,24 +879,25 @@ hence the `--group benchmarks`:
   in the zoo run:
 
   ```fish
-  uv run --group benchmarks python -m benchmarking.benchmark --json_output ./benchmarks/my-benchmark.json
+  uv run --group benchmarks python -m benchmark.src.benchmark \
+    --json_output ./benchmark/data/my-benchmark.json
   ```
 
-  Left to itself it writes `./benchmarks/vollo_<sdk>+zoo.<zoo>.json`, naming
+  Left to itself it writes `./benchmark/data/vollo_<sdk>+zoo.<zoo>.json`, naming
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
 - To plot multiple benchmark JSON files run:
 
   ```fish
-  uv run --group benchmarks python -m benchmarking.plot ./benchmarks/*.json
+  uv run --group benchmarks python -m benchmark.src.plot ./benchmark/data/*.json
   ```
 
 - To generate a markdown report from the benchmarks and (optionally) plots run:
 
   ```fish
-  uv run --group benchmarks python -m benchmarking.report \
-    ./benchmarks/my-benchmark.json --plots ./plots/*.svg
+  uv run --group benchmarks python -m benchmark.src.report \
+    ./benchmark/data/my-benchmark.json --plots ./benchmark/data/plots/*.svg
   ```
 
-  This is used to generate the [benchmark README](./benchmarks/README.md).
+  This is used to generate the [benchmark README](./benchmark/data/README.md).

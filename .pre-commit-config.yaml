@@ -22,7 +22,7 @@ repos:
         name: deptry
         entry: >-
           sh -c 'uv run --no-sync deptry vollo_model_zoo &&
-          uv run --no-sync deptry tests benchmarking
+          uv run --no-sync deptry tests benchmark
           --exclude "\.venv" --ignore DEP002,DEP004'
         language: system
         pass_filenames: false
