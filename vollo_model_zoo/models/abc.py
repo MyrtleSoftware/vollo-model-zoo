@@ -551,8 +551,6 @@ def instance(
         time_axis=0,
         # Reading the state is a matmul by an activation.
         allow_dynamic_weights=True,
-        # The fp32 sizes otherwise take several times as long to compile, for
-        # the same cycle counts.
         quick_compile=True,
         meta=dict(
             fp32=fp32,
