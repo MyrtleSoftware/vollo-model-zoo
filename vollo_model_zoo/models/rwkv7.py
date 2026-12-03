@@ -532,9 +532,6 @@ SIZES = [
     dict(hidden_size=512, key_dim=384, head_dim=64, fp32=False, layers=1),
     dict(hidden_size=512, key_dim=384, head_dim=64, fp32=True, layers=1),
     dict(hidden_size=512, key_dim=384, head_dim=64, fp32=False, layers=2),
-    dict(hidden_size=512, key_dim=384, head_dim=64, fp32=True, layers=2),
-    dict(hidden_size=768, head_dim=64, fp32=False, layers=1),
-    dict(hidden_size=768, head_dim=64, fp32=True, layers=1),
 ]
 
 
