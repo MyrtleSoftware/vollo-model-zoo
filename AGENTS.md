@@ -142,8 +142,9 @@ The existing models are the examples to copy; the table says which.
   in the NNIR (below) that the context reached the ops you meant.
 - **Cores.** A config is a number of cores and a block size
   (`config.num_cores`, `config.block_size`). Latency moves in steps as a width
-  crosses a block boundary, hence sizes like `32 * 6 * 4`. `head_partitions` pins groups of a
-  layer's heads to cores with `vollo_torch.CorePartition` (`mamba2.py`).
+  crosses a block boundary, hence sizes like `32 * 6 * 4`. `head_partitions`
+  pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
+  (`mamba2.py`).
 - **Latency.** The VM models compute only, not IO to and from the host.
   `zoo.py`, `report.py` and `benchmarks/README.md` print the same sentence
   saying so; keep them the same. `latency_spaced` is one inference alone,
