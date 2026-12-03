@@ -6,9 +6,7 @@ This file adds what you need in order to work in the code and is not obvious
 from reading it.
 
 The zoo is PyTorch models compiled with the Vollo SDK and measured on its VM:
-no FPGA, no `vollo-rt`. What the compiler supports is the SDK docs' to say
-([Where to look things up](#where-to-look-things-up)); never copy a support
-table or a latency into this repo's docs.
+no FPGA, no `vollo-rt`.
 
 ## Commands
 
