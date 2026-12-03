@@ -3,6 +3,11 @@ from pathlib import Path
 
 from beartype import beartype
 
+# Appended to the zoo config's name so `plot` and `report` keep them apart from
+# the VM's (`V80-VM` vs `V80-FPGA`).
+VM_SUFFIX = "-VM"
+FPGA_SUFFIX = "-FPGA"
+
 
 @beartype
 def parse_records_from_json(json_file: str | Path) -> list[dict]:
@@ -26,8 +31,8 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
                     "version": version,
                     "model": model,
                     "config": config,
-                    "latency_spaced": ok["latency_spaced"]["microseconds"],
-                    "latency_contiguous": ok["latency_contiguous"]["microseconds"],
+                    "latency_spaced": _microseconds(ok, "latency_spaced"),
+                    "latency_contiguous": _microseconds(ok, "latency_contiguous"),
                     "param_count": ok["param_count"],
                     "meta": meta_str,
                 }
@@ -39,6 +44,16 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
 
 
 @beartype
+def _microseconds(ok: dict, key: str) -> float | None:
+    """
+    A latency of an `Ok` entry, or None where it is null: a card result
+    (`fpga.py`) whose run of that kind failed or was skipped.
+    """
+    latency = ok.get(key)
+    return None if latency is None else latency["microseconds"]
+
+
+@beartype
 def _iter_results(data: dict):
     """
     Generator to flatten the nested benchmark JSON structure.
@@ -46,5 +61,9 @@ def _iter_results(data: dict):
     for version, models in data.items():
         for model, configs in models.items():
             for config, results in configs.items():
+                # VM results are stored under the plain name, as in every past
+                # benchmark file; the suffix is added only on reading.
+                if not config.endswith(FPGA_SUFFIX):
+                    config += VM_SUFFIX
                 for res in results:
                     yield version, model, config, res
