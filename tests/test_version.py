@@ -4,7 +4,7 @@ from pathlib import Path
 from beartype import beartype
 from packaging.version import parse as parse_version
 
-from vollo_model_zoo.version import (
+from benchmarking.version import (
     benchmark_version,
     describe_version,
     split_benchmark_version,
@@ -29,7 +29,7 @@ def test_benchmarks_predating_the_zoo_version():
 @beartype
 def test_versions_sort_chronologically():
     """
-    `plot.py` orders its x axis with `packaging.version.parse`, so a benchmark
+    `benchmarking/plot.py` orders its x axis with `packaging.version.parse`, so a benchmark
     version has to be a PEP 440 version whose ordering is the order the runs
     happened in: SDK first, then zoo, numerically (0.10.0 after 0.2.0).
     """
