@@ -1,12 +1,12 @@
 [project]
 name = "vollo-model-zoo"
-# Bump on any change that moves the benchmarks; see AGENTS.md.
+# Bump on any change that moves the benchmarks; see CONTRIBUTING.md.
 version = "0.9.0"
 description = "Exemplar models for the Vollo SDK "
 readme = "README.md"
 requires-python = ">=3.13"
 
-# Only what `zoo` needs is here, see "Minimum versions" in AGENTS.md
+# Only what `zoo` needs is here; every dependency has a floor, see CONTRIBUTING.md
 dependencies = [
   "vollo-compiler>=30.1.0",
   "vollo-torch>=30.1.0",
