@@ -6,26 +6,26 @@ to perform low-latency inference on a variety of FPGA accelerators.
 
 Models in the zoo include:
 
-| Category          | Model                                                 | Implementation                                                                                                                                        |
-| :---------------- | :---------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dense**         | [Basic MLPs](#basic-multilayer-perceptrons-mlp)       | [`slp.py`](./vollo_model_zoo/models/slp.py), [`mlp.py`](./vollo_model_zoo/models/mlp.py), [`mlp-res-rms.py`](./vollo_model_zoo/models/mlp-res-rms.py) |
-|                   | [SwiGLU FFN](#transformer-swiglu-feed-forward-block)  | [`ffn-swiglu.py`](./vollo_model_zoo/models/ffn-swiglu.py)                                                                                             |
-|                   | [ResMLP](#resmlp)                                     | [`resmlp.py`](./vollo_model_zoo/models/resmlp.py)                                                                                                     |
-|                   | [Mixture of Experts](#mixture-of-experts-moe-block)   | [`moe.py`](./vollo_model_zoo/models/moe.py)                                                                                                           |
-| **Convolutional** | [Basic CNN](#basic-convolutional-neural-networks-cnn) | [`cnn.py`](./vollo_model_zoo/models/cnn.py)                                                                                                           |
-|                   | [TCN](#tcn)                                           | [`tcn.py`](./vollo_model_zoo/models/tcn.py)                                                                                                           |
-|                   | [WaveNet](#wavenet)                                   | [`wavenet.py`](./vollo_model_zoo/models/wavenet.py)                                                                                                   |
-|                   | [MobileNet](#mobilenet)                               | [`mobilenet.py`](./vollo_model_zoo/models/mobilenet.py)                                                                                               |
-| **Recurrent**     | [LSTM](#lstm)                                         | [`lstm.py`](./vollo_model_zoo/models/lstm.py)                                                                                                         |
-|                   | [QEC LSTM decoder](#qec-lstm-decoder)                 | [`qec-lstm.py`](./vollo_model_zoo/models/qec-lstm.py)                                                                                                 |
-|                   | [GRU](#gru)                                           | [`gru.py`](./vollo_model_zoo/models/gru.py)                                                                                                           |
-|                   | [RNN-T](#rnn-t)                                       | [`rnnt.py`](./vollo_model_zoo/models/rnnt.py), [`stateless_rnnt.py`](./vollo_model_zoo/models/stateless_rnnt.py)                                      |
-|                   | [S3/S4/S5 (SSM)](#s3s4s5-state-space-models)          | [`ssm.py`](./vollo_model_zoo/models/ssm.py)                                                                                                           |
-|                   | [Mamba](#mamba)                                       | [`mamba1.py`](./vollo_model_zoo/models/mamba1.py)                                                                                                     |
-|                   | [Mamba-2](#mamba-2)                                   | [`mamba2.py`](./vollo_model_zoo/models/mamba2.py)                                                                                                     |
-|                   | [Nano LLM](#nano-llm)                                 | [`nano-llm.py`](./vollo_model_zoo/models/nano-llm.py)                                                                                                 |
-| **Attention**     | [Sliding window attention](#sliding-window-attention) | [`swa.py`](./vollo_model_zoo/models/swa.py)                                                                                                           |
-|                   | [AlphaQubit](#alphaqubit)                             | [`alphaqubit.py`](./vollo_model_zoo/models/alphaqubit.py)                                                                                             |
+| Category              | Model                                                 | Implementation                                                                                                                                        |
+| :-------------------- | :---------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Dense**             | [Basic MLPs](#basic-multilayer-perceptrons-mlp)       | [`slp.py`](./vollo_model_zoo/models/slp.py), [`mlp.py`](./vollo_model_zoo/models/mlp.py), [`mlp-res-rms.py`](./vollo_model_zoo/models/mlp-res-rms.py) |
+|                       | [SwiGLU FFN](#transformers-swiglu-feed-forward-block) | [`ffn-swiglu.py`](./vollo_model_zoo/models/ffn-swiglu.py)                                                                                             |
+|                       | [ResMLP](#resmlp)                                     | [`resmlp.py`](./vollo_model_zoo/models/resmlp.py)                                                                                                     |
+|                       | [Mixture of Experts](#mixture-of-experts-moe-block)   | [`moe.py`](./vollo_model_zoo/models/moe.py)                                                                                                           |
+| **Convolutional**     | [Basic CNN](#basic-convolutional-neural-networks-cnn) | [`cnn.py`](./vollo_model_zoo/models/cnn.py)                                                                                                           |
+|                       | [TCN](#tcn)                                           | [`tcn.py`](./vollo_model_zoo/models/tcn.py)                                                                                                           |
+|                       | [WaveNet](#wavenet)                                   | [`wavenet.py`](./vollo_model_zoo/models/wavenet.py)                                                                                                   |
+|                       | [MobileNet](#mobilenet)                               | [`mobilenet.py`](./vollo_model_zoo/models/mobilenet.py)                                                                                               |
+| **Recurrent**         | [LSTM](#lstm)                                         | [`lstm.py`](./vollo_model_zoo/models/lstm.py)                                                                                                         |
+|                       | [QEC LSTM decoder](#qec-lstm-decoder)                 | [`qec-lstm.py`](./vollo_model_zoo/models/qec-lstm.py)                                                                                                 |
+|                       | [GRU](#gru)                                           | [`gru.py`](./vollo_model_zoo/models/gru.py)                                                                                                           |
+|                       | [RNN-T](#rnn-t)                                       | [`rnnt.py`](./vollo_model_zoo/models/rnnt.py), [`stateless-rnnt.py`](./vollo_model_zoo/models/stateless-rnnt.py)                                      |
+| **State space**       | [S3/S4/S5 (SSM)](#s3s4s5)                             | [`ssm.py`](./vollo_model_zoo/models/ssm.py)                                                                                                           |
+|                       | [Mamba](#mamba)                                       | [`mamba1.py`](./vollo_model_zoo/models/mamba1.py)                                                                                                     |
+|                       | [Mamba-2](#mamba-2)                                   | [`mamba2.py`](./vollo_model_zoo/models/mamba2.py)                                                                                                     |
+|                       | [Nano LLM](#nano-llm)                                 | [`nano-llm.py`](./vollo_model_zoo/models/nano-llm.py)                                                                                                 |
+| **Softmax attention** | [Sliding window attention](#sliding-window-attention) | [`swa.py`](./vollo_model_zoo/models/swa.py)                                                                                                           |
+|                       | [AlphaQubit](#alphaqubit)                             | [`alphaqubit.py`](./vollo_model_zoo/models/alphaqubit.py)                                                                                             |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
@@ -265,6 +265,27 @@ summed `Linear`s instead of a concatenation. With `soft=True` the inputs are the
 analog-readout defect probabilities and leakage flags of Ali et al., which
 doubles the input width for almost no extra latency.
 
+### GRU
+
+Code/model: [`gru.py`](./vollo_model_zoo/models/gru.py)
+
+Gated Recurrent Unit (GRU) is a recurrent neural network (RNN) architecture
+designed to capture dependencies at different time scales. It simplifies the
+standard LSTM architecture by merging the cell state and hidden state, and
+using fewer gates.
+
+A GRU cell consists of:
+
+1. **Reset gate**: Determines how much of the past information to forget.
+2. **Update gate**: Controls how much of the previous state is carried over to
+   the current state.
+
+Through the scan API, Vollo can efficiently perform streaming inference for GRU
+models, allowing for high-performance recurrent computations. In addition, the
+GRU example demonstrates how to use select `fp32` operations to keep the hidden
+state in full precision, as is often required to prevent numerical errors
+accumulating over long sequences.
+
 ### RNN-T
 
 Code/models: [`rnnt.py`](./vollo_model_zoo/models/rnnt.py) and
@@ -319,27 +340,6 @@ explicit inputs and outputs for the host to manage.
 Both files provide a small configuration for quick tests, a 23M BF16
 configuration, and a 49M FP8 configuration.
 
-### GRU
-
-Code/model: [`gru.py`](./vollo_model_zoo/models/gru.py)
-
-Gated Recurrent Unit (GRU) is a recurrent neural network (RNN) architecture
-designed to capture dependencies at different time scales. It simplifies the
-standard LSTM architecture by merging the cell state and hidden state, and
-using fewer gates.
-
-A GRU cell consists of:
-
-1. **Reset gate**: Determines how much of the past information to forget.
-2. **Update gate**: Controls how much of the previous state is carried over to
-   the current state.
-
-Through the scan API, Vollo can efficiently perform streaming inference for GRU
-models, allowing for high-performance recurrent computations. In addition, the
-GRU example demonstrates how to use select `fp32` operations to keep the hidden
-state in full precision, as is often required to prevent numerical errors
-accumulating over long sequences.
-
 ### S3/S4/S5
 
 Code/model: [ssm.py](./vollo_model_zoo/models/ssm.py)
@@ -354,7 +354,7 @@ y(t) &= C h(t) + D x(t)
 \end{aligned}
 ```
 
-Whare `h` is a hidden state, `x` is the input, and `y` is the output. Through
+Where `h` is a hidden state, `x` is the input, and `y` is the output. Through
 the scan API Vollo can efficiently perform inference through the recurrent
 formulation. The Vollo exemplar is fully general in the parameterization of
 `A..D`.
@@ -362,6 +362,7 @@ formulation. The Vollo exemplar is fully general in the parameterization of
 ### Mamba
 
 Code/model: [`mamba1.py`](./vollo_model_zoo/models/mamba1.py)
+([FLA port](#fla-ports))
 
 [Mamba](https://arxiv.org/pdf/2312.00752) is a modern selective structured
 SSM that replaces self-attention with a learned, input-dependent recurrent
@@ -373,20 +374,15 @@ At a high level, Mamba can be understood as a selective state space model: the
 state update and output projection are dynamically modulated by the input at
 each time step, allowing content-based reasoning without explicit attention.
 
-If you would like to see example code to convert an
-[FLA](https://github.com/fla-org/flash-linear-attention) Mamba state-dict to a
-Vollo Mamba state dict see the [the tests](./tests/test_mamba1.py).
-
-Note: when compiled to Vollo the example Mamba will use a `bf16` hidden state,
-if this is not accurate enough for your use-case please see
-[GRU](./vollo_model_zoo/models/gru.py) or
-[Mamba-2](./vollo_model_zoo/models/mamba2.py) as examples of how to modify a
-model to use an `fp32` hidden state. In addition you can reach out directly to
-Myrtle for support.
+The file is an [FLA port](#fla-ports), so a trained FLA Mamba layer loads
+unchanged. The hidden state is `fp32` by default (`fp32=True`), as is often
+required to prevent numerical errors accumulating over long sequences; the
+sizes sweep both settings.
 
 ### Mamba 2
 
 Code/model: [`mamba2.py`](./vollo_model_zoo/models/mamba2.py)
+([FLA port](#fla-ports))
 
 [Mamba-2](https://arxiv.org/abs/2405.21060) is the second generation of the Mamba
 architecture and further develops the selective structured state space model
@@ -404,14 +400,9 @@ length that characterizes the Mamba family.
 Like Mamba, Mamba-2 performs **input-dependent state updates**, enabling
 content-aware sequence modeling without explicit attention.
 
-If you would like to see example code to convert an
-[FLA](https://github.com/fla-org/flash-linear-attention) Mamba-2 state-dict to a
-Vollo Mamba-2 state dict, see [the tests](./tests/test_mamba2.py).
-
-Note: the Vollo Mamba-2 implementation uses an `fp32` hidden state by default to
-improve numerical stability during long sequence processing. This mirrors the
-reference implementation and helps avoid precision issues that may arise when
-using reduced-precision recurrent states.
+The file is an [FLA port](#fla-ports), so a trained FLA Mamba-2 layer loads
+unchanged. The hidden state is `fp32` by default (`fp32=True`); the sizes sweep
+both settings.
 
 This model demonstrates how to use the `vollo_torch.CorePartition` API to
 explicitly partition the model across Vollo's cores. The heads are split into
@@ -420,7 +411,8 @@ projections, depthwise convolution and scan wrapped in a
 `vollo_torch.CorePartition` so that the cores work on independent heads rather
 than sharing one wide recurrence. This reduces cross-core communication. The
 final RMS norm and output projection are partitioned along with them, under
-`distributed_norm` (on by default).
+`distributed_norm` (on by default). The state dict is FLA's however the layer
+is partitioned.
 
 ### Nano LLM
 
@@ -524,6 +516,40 @@ step takes a group of six measurement cycles, attention shares information
 between the stabilisers, and a recurrent state per stabiliser (Griffin's
 RG-LRU) carries history from one step to the next. At the end of an experiment
 a separate readout network predicts whether the logical qubit flipped.
+
+## FLA ports
+
+[flash-linear-attention](https://github.com/fla-org/flash-linear-attention)
+(FLA) is a library of PyTorch layers for the linear-attention family: models
+that replace softmax attention's growing KV cache with a fixed-size recurrent
+state. The work and the state per token are constant in the sequence length,
+which makes these models a natural fit for streaming on Vollo.
+
+Each class keeps FLA's class name, arguments, defaults and parameter names, so
+to load a trained FLA layer you construct the zoo layer with the same arguments
+and load FLA's state dict as it is:
+
+```python
+model.load_state_dict(fla_layer.state_dict(), strict=True)
+```
+
+The ports often add two arguments of their own:
+
+- `fp32` runs the state update inside `vollo_torch.Fp32Activations()`, so that
+  rounding does not accumulate in the state over a long sequence. The sizes
+  sweep both settings to show the cost.
+- `head_partitions`, where the layer has heads, splits them into groups and
+  pins each group to its own core with `vollo_torch.CorePartition`, as
+  described for [Mamba-2](#mamba-2).
+
+A few things to be aware of:
+
+- The recurrence is a `vollo_torch.nn.Scan`. Where the state is a matrix, the
+  output is read from it by a matrix multiply, which needs
+  `allow_dynamic_weights=True`.
+- FLA's default sizes are often too big for one core's memory, so the zoo's
+  sizes use more, smaller heads. The constructor defaults are still FLA's, so
+  pass your own layer's sizes.
 
 ## Other utilities
 

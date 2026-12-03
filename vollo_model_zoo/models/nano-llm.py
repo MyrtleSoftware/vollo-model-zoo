@@ -88,14 +88,14 @@ class _Block(nn.Module):
     ):
         super().__init__()
         self.mixer = Mamba2(
-            d_model,
-            d_state=d_state,
-            d_conv=d_conv,
-            d_head=d_head,
+            hidden_size=d_model,
+            state_size=d_state,
+            conv_kernel=d_conv,
+            head_dim=d_head,
             expand=expand,
+            fp32=ssm_fp32,
             head_partitions=head_partitions,
             distributed_norm=distributed_norm,
-            ssm_fp32=ssm_fp32,
         )
         self.mlp = _MLPBlock(d_model, mlp_dim, ffn_fp8)
         self.norm = _norm(d_model)
@@ -233,6 +233,18 @@ EXPERIMENTAL = "Vollo's support for LLMs is still being improved"
 
 SIZES = [
     # ~1M parameter baseline
+    dict(
+        d_model=256,
+        d_state=32,
+        d_conv=4,
+        d_head=32,
+        expand=1.5,
+        mlp_dim=768,
+        n_layers=1,
+        vocab_size=512,
+        ssm_fp32=False,
+        ffn_fp8=False,
+    ),
     dict(
         d_model=256,
         d_state=32,

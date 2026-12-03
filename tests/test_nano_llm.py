@@ -22,7 +22,6 @@ import torch
 import torch.nn.functional as F
 from beartype import beartype
 from fla.layers.mamba2 import Mamba2 as FLAMamba2
-from test_mamba2 import convert_state_dict as convert_mixer_state_dict
 from torch import nn
 
 NanoLLM = importlib.import_module("vollo_model_zoo.models.nano-llm").NanoLLM
@@ -66,14 +65,11 @@ def convert_state_dict(state_dict: dict, vocab_size: int | None = None) -> dict:
     for i in range(n_layers):
         src = f"transformer.h.{i}."
 
+        # The mixer is FLA's Mamba2, whose state dict the zoo's loads as is.
         mixer = src + "attn.mamba2."
-        mixer_state_dict = {
-            k.removeprefix(mixer): v
-            for k, v in state_dict.items()
-            if k.startswith(mixer)
-        }
-        for k, v in convert_mixer_state_dict(mixer_state_dict).items():
-            out[f"blocks.{i}.mixer.{k}"] = v
+        for k, v in state_dict.items():
+            if k.startswith(mixer):
+                out[f"blocks.{i}.mixer.{k.removeprefix(mixer)}"] = v
 
         out[f"blocks.{i}.mlp.ffn1.weight"] = state_dict[src + "mlp.c_fc.weight"]
         out[f"blocks.{i}.mlp.ffn2.weight"] = state_dict[src + "mlp.c_proj.weight"]
@@ -110,7 +106,7 @@ class _RefAttn(nn.Module):
             use_bias=False,
             use_conv_bias=True,
             hidden_act="silu",
-            rms_norm=True,
+            rmsnorm=True,
             backend="triton",
         )
 
@@ -188,8 +184,8 @@ def test_nano_llm_state_dict_conversion(head_partitions, distributed_norm: bool)
     converted = convert_state_dict(_RefNanochat().state_dict())
 
     # strict: every parameter the model needs, at the right shape, and nothing
-    # it does not. The mixer's own load hook re-splits the wide keys the
-    # conversion emits into whichever partition layout this model holds.
+    # it does not. The mixer's own load hook splits FLA's keys into whichever
+    # partition layout this model holds.
     _nano_llm(head_partitions, distributed_norm).load_state_dict(converted, strict=True)
 
 
