@@ -42,9 +42,9 @@ jobs:
         run: |
           # A benchmark run is identified by the SDK it measures *and* the zoo
           # version that defined the models.
-          SDK=$(uv run --no-sync python -c 'from benchmark.src.version import vollo_version; print(vollo_version())')
-          ZOO=$(uv run --no-sync python -c 'from benchmark.src.version import zoo_version; print(zoo_version())')
-          VERSION=$(uv run --no-sync python -c 'from benchmark.src.version import benchmark_version; print(benchmark_version())')
+          SDK=$(uv run --no-sync python -c 'from benchmark.version import vollo_version; print(vollo_version())')
+          ZOO=$(uv run --no-sync python -c 'from benchmark.version import zoo_version; print(zoo_version())')
+          VERSION=$(uv run --no-sync python -c 'from benchmark.version import benchmark_version; print(benchmark_version())')
 
           echo "sdk=${SDK}" >> $GITHUB_OUTPUT
           echo "zoo=${ZOO}" >> $GITHUB_OUTPUT
@@ -65,15 +65,15 @@ jobs:
 
       - name: Run benchmarks
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync python -m benchmark.src.benchmark --json_output "${{ steps.identity.outputs.file }}"
+        run: uv run --no-sync python -m benchmark.benchmark --json_output "${{ steps.identity.outputs.file }}"
 
       - name: Update plots
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync python -m benchmark.src.plot ./benchmark/data/*.json
+        run: uv run --no-sync python -m benchmark.plot ./benchmark/data/*.json
 
       - name: Update report
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync python -m benchmark.src.report "${{ steps.identity.outputs.file }}" --plots ./benchmark/data/plots/*.svg
+        run: uv run --no-sync python -m benchmark.report "${{ steps.identity.outputs.file }}" --plots ./benchmark/data/plots/*.svg
 
       - name: Compose pull request
         id: pr

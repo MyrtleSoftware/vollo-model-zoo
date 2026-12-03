@@ -7,13 +7,13 @@ import pandas as pd
 from beartype import beartype
 from packaging.version import parse as parse_version
 
-from benchmark.src.parse import parse_records_from_json
+from benchmark.parse import parse_records_from_json
 
 
 @beartype
 def main() -> int:
     """
-    Entry point: `python -m benchmark.src.plot`.
+    Entry point: `python -m benchmark.plot`.
     """
     parser = argparse.ArgumentParser(description="Generate plots from benchmarks")
     parser.add_argument(
