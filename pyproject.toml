@@ -43,7 +43,7 @@ benchmarks = [
   "tqdm>=4.66.0",
 ]
 test = [
-  # `test_plot.py` tests the benchmark tooling, so the suite needs its imports.
+  # The tests the benchmark tooling, so the suite needs its imports.
   { include-group = "benchmarks" },
   # Reference implementations for the FLA ports' equivalence tests.
   "flash-linear-attention>=0.6.0",
