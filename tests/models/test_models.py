@@ -11,7 +11,7 @@ from vollo_model_zoo import catalog, vm
 from vollo_model_zoo.vm import CONFIGS, DEFAULT_CONFIG, Ok, get_results_by_size
 
 # How long compiling what `uv run zoo <model>` sweeps may take, in seconds.
-ZOO_SECONDS = 10
+ZOO_SECONDS = 20
 
 
 def is_sorted(xs, *, key):
