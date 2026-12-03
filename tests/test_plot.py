@@ -1,6 +1,8 @@
-import matplotlib.pyplot as plt
-import pandas as pd
 import pytest
+
+# The plotting tooling is in the `benchmarks` dependency group, not `test`.
+plt = pytest.importorskip("matplotlib.pyplot")
+pd = pytest.importorskip("pandas")
 
 from vollo_model_zoo import plot
 
