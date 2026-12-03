@@ -526,6 +526,8 @@ def instance(
 
 
 SIZES = [
+    dict(hidden_size=192, head_dim=32, fp32=False, layers=1),
+    dict(hidden_size=192, head_dim=32, fp32=True, layers=1),
     # ~1M parameters baseline
     dict(hidden_size=512, key_dim=384, head_dim=64, fp32=False, layers=1),
     dict(hidden_size=512, key_dim=384, head_dim=64, fp32=True, layers=1),
