@@ -36,6 +36,12 @@ repos:
         language: system
         types: [markdown]
         always_run: true
+      # Markdown lint and format, configured in `[tool.rumdl]`.
+      - id: rumdl
+        name: rumdl
+        entry: uv run --no-sync rumdl check --fix
+        language: system
+        types: [markdown]
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.1
     hooks:

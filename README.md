@@ -461,8 +461,8 @@ the validation and test metrics.
 | **NanoLLM (this model)** | 140M   | 0.87356  | 0.1187 | **0.3826**        | 0.1054         |
 | nanochat transformer     | 195M   | 0.919805 | 0.0959 | 0.3849            | 0.0675         |
 
-Note that these are small models by LLM standards and the downstream scores should be read
-as such.
+Note that these are small models by LLM standards and the downstream scores
+should be read as such.
 
 Because the SSM state is recurrent rather than a growing KV cache, the streamed
 program consumes **one token per inference** with all of its state resident in
