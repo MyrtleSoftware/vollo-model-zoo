@@ -31,7 +31,14 @@ _CONFIGS = (os.environ.get("ZOO_TEST_CONFIGS") or "V80,IA-420f,IA-840f").split("
 assert set(_CONFIGS) <= set(CONFIGS), _CONFIGS
 
 
-@pytest.mark.parametrize("config", _CONFIGS)
+@pytest.mark.parametrize(
+    "config",
+    # The default config's sweep is the one held to `ZOO_SECONDS`.
+    [
+        pytest.param(c, marks=pytest.mark.timed) if c == DEFAULT_CONFIG else c
+        for c in _CONFIGS
+    ],
+)
 @pytest.mark.parametrize("model_name", _MODELS)
 @beartype
 def test_models(model_name: str, config: str, monkeypatch):
@@ -89,7 +96,8 @@ def test_models(model_name: str, config: str, monkeypatch):
     # compiles in seconds. A model that goes over needs a smaller sweep or
     # `quick_compile`, not a higher limit. Only on the config `zoo` defaults
     # to: this is a limit on what a customer waits for, not on the compiler.
-    if config == DEFAULT_CONFIG:
+    # Not under `pytest -n`, where the compiles of other tests slow this one.
+    if config == DEFAULT_CONFIG and "PYTEST_XDIST_WORKER" not in os.environ:
         assert zoo_seconds < ZOO_SECONDS, (
             f"zoo {model_name} compiles for {zoo_seconds:.1f}s"
         )
