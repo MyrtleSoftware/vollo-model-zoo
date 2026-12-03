@@ -9,6 +9,23 @@ between files in an editor. Hence, each model file should not directly import
 any `vollo_model_zoo` components: it runs by itself with `uv run <file>.py`,
 which installs just the PyPI packages listed in its header.
 
+A model file is `vollo_model_zoo/models/<name>.py`, and `<name>` is what
+`uv run zoo <name>` runs. [`mlp.py`](./vollo_model_zoo/models/mlp.py) is the
+minimal example. Top to bottom, a file has:
+
+1. The `# /// script` header, the same in every file.
+2. The model: plain PyTorch, with `@beartype` on the constructor, tensor
+   shapes in `forward`'s docstring and `_`-prefixed helper modules.
+3. `instance(<hyperparameters>, config)`, which builds one size and returns the
+   model, an example input `x`, the input's `time_axis` (or `None` if the model
+   doesn't stream) and the `meta` shown in the results table.
+4. `SIZES`, the sizes to sweep (see below).
+5. The `__main__` block, copied verbatim from `mlp.py`.
+
+A file holding several models compiled into one program returns
+`dict(entries=[...])` from `instance` and copies its `__main__` block from
+[`rnnt.py`](./vollo_model_zoo/models/rnnt.py) instead.
+
 ## Model sizes
 
 Each model file lists the sizes the zoo sweeps in a top-level `SIZES`, one
@@ -33,12 +50,34 @@ model's sizes as JSON.
   - `_features`: the compiler features the config must provide, e.g.
     `["fp8"]` for a size using fp8 weights; a config that lacks them doesn't
     run the size;
-  - `_experimental="why"`: the size is swept only with `zoo --experimental`.
+  - `_experimental="why"`: the size is swept only with `zoo --experimental`,
+    and is left out of the benchmarks.
 
 A model that isn't yet supported sets a top-level `EXPERIMENTAL = "why"`, which
-`zoo` asks for `--experimental` to run.
+`zoo` asks for `--experimental` to run. It is still benchmarked.
 
-See [AGENTS.md](./AGENTS.md) for the details.
+The tests hold every model's sweep to the following:
+
+- One size has between 0.95M and 1.05M parameters: the size the
+  [benchmarks](./benchmarks/README.md) compare models at.
+- The sizes are in order of parameter count, or of latency.
+- Every size fits the `V80` and `V80LL` configs. A size too big for a smaller
+  board is left out of that board's results.
+
+Beyond that, pair sizes to show what a choice costs (fp32 against bf16, one
+layer against two).
+
+## Adding a model
+
+Besides the model file:
+
+- Add a row to the table in [`README.md`](./README.md) and a section
+  describing the architecture and what the file shows about Vollo, in the
+  table's order.
+- If the model has a reference implementation, add a test that the zoo's
+  model computes the same and loads its weights, like
+  [`test_gru.py`](./tests/test_gru.py).
+- Bump the version (see [Versioning](#versioning)).
 
 ## Development dependencies
 
@@ -77,12 +116,22 @@ uv run pre-commit run --all-files
 
 ## Testing
 
-With the dependency groups installed (see above), run all the models in the zoo
-with:
+With the dependency groups installed (see above), run the tests with:
 
 ```fish
 uv run pytest
 ```
+
+Most of the time goes on compiling every model for every config, so pick out
+your model while iterating:
+
+```fish
+uv run pytest -k "test_models and mlp"
+```
+
+The tests that compare against
+[FLA](https://github.com/fla-org/flash-linear-attention)'s layers are skipped
+without a CUDA GPU.
 
 ## The Vollo SDK version
 
@@ -93,7 +142,8 @@ compiler is the expected thing to do.
 
 `pyproject.toml` also gives every dependency, the SDK included, a minimum
 version, and CI runs the tests at those minimums too. If your model needs
-something newer raise the floor in the same PR.
+something newer, raise the floor in the same PR: `vollo-compiler` and
+`vollo-torch` together, with the `uv.lock` re-lock.
 
 If you need to compile against a different SDK (an unreleased build, or an
 older release), point uv at a directory of wheels rather than editing the
@@ -112,7 +162,14 @@ benchmarks/vollo_28.1.0+zoo.0.2.0.json
 
 So if your change moves a latency — a model file, its size sweep, or the `vm.py`
 harness they are all compiled with — **bump `version` in `pyproject.toml` in the
-same PR**, and commit the `uv.lock` re-lock that comes with it.
+same PR**, and commit the `uv.lock` re-lock that comes with it (`uv lock`; CI
+fails without it).
 
 Changes that cannot move a latency (documentation, tests, the plotting and
 reporting tooling) don't need a bump.
+
+## Pull requests
+
+CI runs on the project's own hardware, and not on drafts, so open a PR as a
+draft (`gh pr create --draft`) and mark it ready when it is. A maintainer
+merges it with the `ready-for-merge` label.
