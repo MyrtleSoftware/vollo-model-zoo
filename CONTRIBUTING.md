@@ -59,7 +59,7 @@ A model that isn't yet supported sets a top-level `EXPERIMENTAL = "why"`, which
 `zoo` asks for `--experimental` to run. It is still benchmarked.
 
 Every model must have a size ~1M parameters, the size the
-[benchmarks](./benchmark/data/README.md) compare models at.
+[benchmarks](./benchmark/README.md) compare models at.
 
 ## Adding a model
 
@@ -147,7 +147,7 @@ dependency; see the recipes in [AGENTS.md](./AGENTS.md).
 
 ## Versioning
 
-The [benchmarks](./benchmark/data/README.md) are re-measured by a weekly workflow,
+The [benchmarks](./benchmark/README.md) are re-measured by a weekly workflow,
 which identifies each run by the Vollo SDK version _and_ the version of this
 repo, then skips the work if it already has that combination on file:
 

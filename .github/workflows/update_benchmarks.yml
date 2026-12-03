@@ -107,7 +107,7 @@ jobs:
             if [ "$BENCHMARKED" = "true" ]; then
               echo "- Added \`${{ steps.identity.outputs.file }}\`, measured by model zoo ${ZOO}"
               echo "- Regenerated plots in \`benchmark/data/plots/\`"
-              echo "- Updated benchmark report in \`benchmark/data/README.md\`"
+              echo "- Updated benchmark report in \`benchmark/README.md\`"
             else
               echo "- Benchmarks unchanged: \`${{ steps.identity.outputs.file }}\` already exists"
             fi
@@ -133,6 +133,6 @@ jobs:
           # case.
           add-paths: |
             uv.lock
-            benchmark/data/README.md
+            benchmark/README.md
             benchmark/data/*.json
             benchmark/data/plots/*.svg

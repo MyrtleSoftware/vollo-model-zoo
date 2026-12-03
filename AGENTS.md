@@ -43,7 +43,8 @@ vollo_model_zoo/
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
-  data/          the generated results, report and plots; do not edit by hand
+  README.md      the generated report; do not edit by hand
+  data/          the generated results and plots; do not edit by hand
 tests/
   test_models.py   every model on every config
   test_catalog.py  the model file contract
@@ -145,7 +146,7 @@ The existing models are the examples to copy; the table says which.
   pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
   (`mamba2.py`).
 - **Latency.** The VM models compute only, not IO to and from the host.
-  `zoo.py`, `benchmark/report.py` and `benchmark/data/README.md` print the
+  `zoo.py`, `benchmark/report.py` and `benchmark/README.md` print the
   same sentence saying so; keep them the same. `latency_spaced` is one
   inference alone, `latency_contiguous` back to back, and a change can move
   only one of them.
