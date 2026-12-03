@@ -8,8 +8,8 @@ from pathlib import Path
 from beartype import beartype
 from tqdm import tqdm
 
+from benchmark.version import benchmark_version, describe_version
 from vollo_model_zoo import catalog
-from vollo_model_zoo.version import benchmark_version, describe_version
 from vollo_model_zoo.vm import (
     CONFIGS,
     get_results,
@@ -20,7 +20,7 @@ from vollo_model_zoo.vm import (
 @beartype
 def main() -> int:
     """
-    Entry point for 'benchmark' command.
+    Entry point: `python -m benchmark.benchmark`.
     """
     # Identifies the run by both the compiler and the zoo, so that changing a
     # model is as much a reason to re-benchmark as a new SDK release is.
@@ -28,7 +28,7 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description="Run all models and configurations")
 
-    json_default_output = f"./benchmarks/vollo_{version}.json"
+    json_default_output = f"./benchmark/data/vollo_{version}.json"
     parser.add_argument(
         "--json_output",
         type=Path,

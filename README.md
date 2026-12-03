@@ -47,7 +47,7 @@ Models in the zoo include:
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
-a read of the [benchmarks](./benchmarks/README.md) for a quick latency
+a read of the [benchmarks](./benchmark/README.md) for a quick latency
 reference.
 
 ## ⚡ Quick start
@@ -307,7 +307,7 @@ accumulating over long sequences.
 ### RNN-T
 
 Code/models: [`rnnt.py`](./vollo_model_zoo/models/rnnt.py) and
-[`stateless_rnnt.py`](./vollo_model_zoo/models/stateless_rnnt.py)
+[`stateless-rnnt.py`](./vollo_model_zoo/models/stateless-rnnt.py)
 
 RNN-Transducer (RNN-T) is a streaming automatic speech recognition (ASR)
 architecture that converts audio to text as it arrives. It consists of three
@@ -352,7 +352,7 @@ Together the entry points demonstrate several Vollo features:
 The two implementations differ in where recurrent state lives:
 [`rnnt.py`](./vollo_model_zoo/models/rnnt.py) keeps it on the accelerator with
 `vollo_torch.nn.LSTMCell` and `vollo_torch.nn.Scan`, while
-[`stateless_rnnt.py`](./vollo_model_zoo/models/stateless_rnnt.py) exposes it as
+[`stateless-rnnt.py`](./vollo_model_zoo/models/stateless-rnnt.py) exposes it as
 explicit inputs and outputs for the host to manage.
 
 Both files provide a small configuration for quick tests, a 23M BF16
@@ -461,8 +461,8 @@ the validation and test metrics.
 | **NanoLLM (this model)** | 140M   | 0.87356  | 0.1187 | **0.3826**        | 0.1054         |
 | nanochat transformer     | 195M   | 0.919805 | 0.0959 | 0.3849            | 0.0675         |
 
-Note that these are small models by LLM standards and the downstream scores should be read
-as such.
+Note that these are small models by LLM standards and the downstream scores
+should be read as such.
 
 Because the SSM state is recurrent rather than a growing KV cache, the streamed
 program consumes **one token per inference** with all of its state resident in
@@ -488,7 +488,7 @@ model. Vollo computes in `bf16` by default but the NanoLLM model uses:
   error accumulation over long sequences with the minimal overhead.
 
 To convert a trained nanochat-style checkpoint to this model's state dict, see
-`convert_state_dict` in [the tests](./tests/test_nano_llm.py). The tests also
+`convert_state_dict` in [the tests](./tests/models/test_nano_llm.py). The tests also
 include a demo with 140M parameter trained model with simple greedy-decoding.
 Note that the trained checkpoint test reads an internal Myrtle mount
 and skip when it isn't there.
@@ -870,31 +870,34 @@ A few things to be aware of:
 
 ## Other utilities
 
-Alongside the primary `zoo` command a few utilities are available to run in
-this repo. Their dependencies are in the `benchmarks` group, hence the
-`--group benchmarks`:
+Alongside the primary `zoo` command, the tooling behind the benchmarks is in
+[`benchmark/`](./benchmark). It is not installed with the zoo, so run it
+from a checkout of this repo. Its dependencies are in the `benchmarks` group,
+hence the `--group benchmarks`:
 
 - To generate a JSON file containing all the model/configuration combinations
   in the zoo run:
 
   ```fish
-  uv run --group benchmarks benchmark --json_output ./benchmarks/my-benchmark.json
+  uv run --group benchmarks python -m benchmark.benchmark \
+    --json_output ./benchmark/data/my-benchmark.json
   ```
 
-  Left to itself it writes `./benchmarks/vollo_<sdk>+zoo.<zoo>.json`, naming
+  Left to itself it writes `./benchmark/data/vollo_<sdk>+zoo.<zoo>.json`, naming
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
 - To plot multiple benchmark JSON files run:
 
   ```fish
-  uv run --group benchmarks plot ./benchmarks/*.json
+  uv run --group benchmarks python -m benchmark.plot ./benchmark/data/*.json
   ```
 
 - To generate a markdown report from the benchmarks and (optionally) plots run:
 
   ```fish
-  uv run --group benchmarks report ./benchmarks/my-benchmark.json --plots ./plots/*.svg
+  uv run --group benchmarks python -m benchmark.report \
+    ./benchmark/data/my-benchmark.json --plots ./benchmark/data/plots/*.svg
   ```
 
-  This is used to generate the [benchmark README](./benchmarks/README.md).
+  This is used to generate the [benchmark README](./benchmark/README.md).

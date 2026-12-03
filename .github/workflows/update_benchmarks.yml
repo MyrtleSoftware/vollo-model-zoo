@@ -42,13 +42,13 @@ jobs:
         run: |
           # A benchmark run is identified by the SDK it measures *and* the zoo
           # version that defined the models.
-          SDK=$(uv run --no-sync python -c 'from vollo_model_zoo.version import vollo_version; print(vollo_version())')
-          ZOO=$(uv run --no-sync python -c 'from vollo_model_zoo.version import zoo_version; print(zoo_version())')
-          VERSION=$(uv run --no-sync python -c 'from vollo_model_zoo.version import benchmark_version; print(benchmark_version())')
+          SDK=$(uv run --no-sync python -c 'from benchmark.version import vollo_version; print(vollo_version())')
+          ZOO=$(uv run --no-sync python -c 'from benchmark.version import zoo_version; print(zoo_version())')
+          VERSION=$(uv run --no-sync python -c 'from benchmark.version import benchmark_version; print(benchmark_version())')
 
           echo "sdk=${SDK}" >> $GITHUB_OUTPUT
           echo "zoo=${ZOO}" >> $GITHUB_OUTPUT
-          echo "file=benchmarks/vollo_${VERSION}.json" >> $GITHUB_OUTPUT
+          echo "file=benchmark/data/vollo_${VERSION}.json" >> $GITHUB_OUTPUT
           echo "benchmarking Vollo SDK ${SDK} with model zoo ${ZOO}"
 
       - name: Check if benchmark already exists
@@ -65,15 +65,15 @@ jobs:
 
       - name: Run benchmarks
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync benchmark --json_output "${{ steps.identity.outputs.file }}"
+        run: uv run --no-sync python -m benchmark.benchmark --json_output "${{ steps.identity.outputs.file }}"
 
       - name: Update plots
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync plot ./benchmarks/*.json
+        run: uv run --no-sync python -m benchmark.plot ./benchmark/data/*.json
 
       - name: Update report
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync report "${{ steps.identity.outputs.file }}" --plots ./plots/*.svg
+        run: uv run --no-sync python -m benchmark.report "${{ steps.identity.outputs.file }}" --plots ./benchmark/data/plots/*.svg
 
       - name: Compose pull request
         id: pr
@@ -106,8 +106,8 @@ jobs:
             fi
             if [ "$BENCHMARKED" = "true" ]; then
               echo "- Added \`${{ steps.identity.outputs.file }}\`, measured by model zoo ${ZOO}"
-              echo "- Regenerated plots in \`plots/\`"
-              echo "- Updated benchmark report in \`benchmarks/README.md\`"
+              echo "- Regenerated plots in \`benchmark/data/plots/\`"
+              echo "- Updated benchmark report in \`benchmark/README.md\`"
             else
               echo "- Benchmarks unchanged: \`${{ steps.identity.outputs.file }}\` already exists"
             fi
@@ -133,6 +133,6 @@ jobs:
           # case.
           add-paths: |
             uv.lock
-            benchmarks/README.md
-            benchmarks/*.json
-            plots/*.svg
+            benchmark/README.md
+            benchmark/data/*.json
+            benchmark/data/plots/*.svg
