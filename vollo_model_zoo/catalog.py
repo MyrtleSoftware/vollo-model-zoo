@@ -9,16 +9,16 @@ be listed without torch or the Vollo SDK installed:
 
     python -m vollo_model_zoo.catalog   # every model and its sizes, as JSON
 
+and a tool can then build and compile them one at a time with `build`.
+
+That is also why this module imports only the standard library at module level
+and, unlike the rest of the zoo, uses no `@beartype`.
+
 Being experimental means something different for a model and for a size. An
 experimental model compiles and runs, but isn't yet one Vollo supports, so
 `zoo` asks for `--experimental` and the benchmarks still run it. An
 experimental size can't run on a board yet (nano-llm's 140M size needs four),
 so `sweep` leaves it out unless asked, and the benchmarks leave it out.
-
-and a tool can then build and compile them one at a time with `build`.
-
-That is also why this module imports only the standard library at module level
-and, unlike the rest of the zoo, uses no `@beartype`.
 
 Tools outside the zoo may use only these, so they change only for very good
 reason:
