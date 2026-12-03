@@ -307,7 +307,7 @@ accumulating over long sequences.
 ### RNN-T
 
 Code/models: [`rnnt.py`](./vollo_model_zoo/models/rnnt.py) and
-[`stateless_rnnt.py`](./vollo_model_zoo/models/stateless_rnnt.py)
+[`stateless-rnnt.py`](./vollo_model_zoo/models/stateless-rnnt.py)
 
 RNN-Transducer (RNN-T) is a streaming automatic speech recognition (ASR)
 architecture that converts audio to text as it arrives. It consists of three
@@ -352,7 +352,7 @@ Together the entry points demonstrate several Vollo features:
 The two implementations differ in where recurrent state lives:
 [`rnnt.py`](./vollo_model_zoo/models/rnnt.py) keeps it on the accelerator with
 `vollo_torch.nn.LSTMCell` and `vollo_torch.nn.Scan`, while
-[`stateless_rnnt.py`](./vollo_model_zoo/models/stateless_rnnt.py) exposes it as
+[`stateless-rnnt.py`](./vollo_model_zoo/models/stateless-rnnt.py) exposes it as
 explicit inputs and outputs for the host to manage.
 
 Both files provide a small configuration for quick tests, a 23M BF16
