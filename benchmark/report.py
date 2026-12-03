@@ -24,7 +24,7 @@ def main() -> int:
         help="JSON input file",
     )
 
-    mk_default_output = "./benchmark/data/README.md"
+    mk_default_output = "./benchmark/README.md"
     parser.add_argument(
         "--output",
         type=Path,

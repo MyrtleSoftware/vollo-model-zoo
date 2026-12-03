@@ -47,7 +47,7 @@ Models in the zoo include:
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
 and calculate the compute-latency for any of these models. Alternatively, have
-a read of the [benchmarks](./benchmark/data/README.md) for a quick latency
+a read of the [benchmarks](./benchmark/README.md) for a quick latency
 reference.
 
 ## ⚡ Quick start
@@ -900,4 +900,4 @@ hence the `--group benchmarks`:
     ./benchmark/data/my-benchmark.json --plots ./benchmark/data/plots/*.svg
   ```
 
-  This is used to generate the [benchmark README](./benchmark/data/README.md).
+  This is used to generate the [benchmark README](./benchmark/README.md).

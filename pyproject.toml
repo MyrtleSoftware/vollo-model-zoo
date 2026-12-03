@@ -93,7 +93,7 @@ flash-linear-attention = "fla"
 
 [tool.rumdl]
 # The benchmark report is generated (`report.py`), not written.
-exclude = ["benchmark/data/README.md"]
+exclude = ["benchmark/README.md"]
 disable = ["MD076"]
 
 [tool.rumdl.MD033]
