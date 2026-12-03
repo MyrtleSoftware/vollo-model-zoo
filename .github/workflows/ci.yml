@@ -94,4 +94,10 @@ jobs:
         env:
           # Empty leaves `test_models.py` to its own choice of configs.
           ZOO_TEST_CONFIGS: ${{ matrix.deps == 'minimum' && 'V80' || '' }}
-        run: TORCH_EXTENSIONS_DIR=$RUNNER_TEMP/torch_extensions uv run --group test pytest -x
+        run: |
+          export TORCH_EXTENSIONS_DIR=$RUNNER_TEMP/torch_extensions
+          # The timed tests by themselves, as their limit is on a compile that
+          # nothing else disturbs. Then the rest, four at a time: one compile
+          # already uses several cores, and a fifth at once gains nothing.
+          uv run --group test pytest -x -m timed
+          uv run --group test pytest -x -n 4 -m "not timed"

@@ -130,6 +130,8 @@ your model while iterating:
 uv run pytest -k "test_models and mlp"
 ```
 
+Or run them several at a time, as CI does, with `uv run pytest -n 4`.
+
 Some test require a GPU and are skipped if one is not present.
 
 ## The Vollo SDK version
