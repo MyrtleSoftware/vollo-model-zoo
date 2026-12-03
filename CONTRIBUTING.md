@@ -61,9 +61,6 @@ A model that isn't yet supported sets a top-level `EXPERIMENTAL = "why"`, which
 Every model must have a size ~1M parameters, the size the
 [benchmarks](./benchmark/README.md) compare models at.
 
-A model's whole sweep must compile in under 10 seconds on a `V80`, so that
-`uv run zoo <model>` answers quickly.
-
 ## Adding a model
 
 Besides the model file:
@@ -123,14 +120,12 @@ With the dependency groups installed (see above), run the tests with:
 uv run pytest
 ```
 
-Most of the time goes on compiling every model for three configs, so pick out
+Most of the time goes on compiling every model across configs, so pick out
 your model while iterating:
 
 ```fish
 uv run pytest -k "test_models and mlp"
 ```
-
-Or run them several at a time, as CI does, with `uv run pytest -n 4`.
 
 Some test require a GPU and are skipped if one is not present.
 
