@@ -122,9 +122,7 @@ your model while iterating:
 uv run pytest -k "test_models and mlp"
 ```
 
-The tests that compare against
-[FLA](https://github.com/fla-org/flash-linear-attention)'s layers are skipped
-without a CUDA GPU.
+Some test require a GPU and are skipped if one is not present.
 
 ## The Vollo SDK version
 
