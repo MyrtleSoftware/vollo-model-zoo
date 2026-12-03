@@ -551,6 +551,9 @@ def instance(
         time_axis=0,
         # Reading the state is a matmul by an activation.
         allow_dynamic_weights=True,
+        # The fp32 sizes otherwise take several times as long to compile, for
+        # the same cycle counts.
+        quick_compile=True,
         meta=dict(
             fp32=fp32,
             hidden_size=hidden_size,
@@ -564,26 +567,7 @@ def instance(
 
 
 SIZES = [
-    # FLA's ABCConfig default of 64 slots.
-    dict(
-        hidden_size=256,
-        num_heads=6,
-        expand_k=192 / 256,
-        expand_v=192 / 256,
-        num_slots=64,
-        fp32=False,
-        layers=1,
-    ),
-    dict(
-        hidden_size=256,
-        num_heads=6,
-        expand_k=192 / 256,
-        expand_v=192 / 256,
-        num_slots=64,
-        fp32=True,
-        layers=1,
-    ),
-    # ~1M parameters baseline
+    # FLA's ABCConfig default of 64 slots, at the ~1M parameters baseline
     dict(
         hidden_size=448,
         num_heads=6,
@@ -609,6 +593,15 @@ SIZES = [
         expand_v=172032 / 448 / 448,
         num_slots=64,
         fp32=False,
+        layers=2,
+    ),
+    dict(
+        hidden_size=448,
+        num_heads=6,
+        expand_k=172032 / 448 / 448,
+        expand_v=172032 / 448 / 448,
+        num_slots=64,
+        fp32=True,
         layers=2,
     ),
 ]
