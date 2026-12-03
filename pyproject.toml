@@ -43,10 +43,11 @@ benchmarks = [
   "tqdm>=4.66.0",
 ]
 test = [
+  # `test_plot.py` tests the benchmark tooling, so the suite needs its imports.
+  { include-group = "benchmarks" },
   # Reference implementations for the FLA ports' equivalence tests.
   "flash-linear-attention>=0.6.0",
   "numpy>=2.1.0",
-  "packaging>=24.0",
   "pytest>=9.0.2",
   # Unpickles the nanochat tokenizer that `test_nano_llm.py`'s checkpoint tests
   # decode with. Only reachable when the internal checkpoint mount is present.
