@@ -6,14 +6,14 @@ from pathlib import Path
 from beartype import beartype
 from beartype.typing import Optional
 
-from vollo_model_zoo.parse import parse_records_from_json
-from vollo_model_zoo.version import describe_version
+from benchmarking.parse import parse_records_from_json
+from benchmarking.version import describe_version
 
 
 @beartype
 def main() -> int:
     """
-    Entry point for 'report' command.
+    Entry point: `python -m benchmarking.report`.
     """
     parser = argparse.ArgumentParser(description="Generate report from benchmarks")
 

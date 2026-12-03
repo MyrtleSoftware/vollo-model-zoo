@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from vollo_model_zoo import plot
+from benchmarking import plot
 
 
 def test_versions_stay_in_order_when_a_size_starts_later(

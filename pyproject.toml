@@ -17,9 +17,6 @@ dependencies = [
 
 [project.scripts]
 zoo = "vollo_model_zoo.zoo:main"
-benchmark = "vollo_model_zoo.benchmark:main"
-plot = "vollo_model_zoo.plot:main"
-report = "vollo_model_zoo.report:main"
 
 [tool.uv]
 package = true
@@ -33,9 +30,11 @@ include = ["vollo_model_zoo*"]
 
 [tool.pytest.ini_options]
 addopts = "-v"
+# `benchmarking/` is not installed, so the tests import it from the checkout.
+pythonpath = ["."]
 
 [dependency-groups]
-# The `benchmark`, `plot` and `report` commands: the weekly benchmark workflow.
+# What `benchmarking/` imports: the weekly benchmark workflow.
 benchmarks = [
   "matplotlib>=3.9.2",
   "packaging>=24.0",
@@ -43,7 +42,7 @@ benchmarks = [
   "tqdm>=4.66.0",
 ]
 test = [
-  # The tests the benchmark tooling, so the suite needs its imports.
+  # The tests cover the benchmark tooling, so the suite needs its imports.
   { include-group = "benchmarks" },
   # Reference implementations for the FLA ports' equivalence tests.
   "flash-linear-attention>=0.6.0",
@@ -81,12 +80,13 @@ ignore = [
 "vollo_model_zoo/models/*.py" = ["N999"]
 
 [tool.deptry]
-# `uv run deptry vollo_model_zoo` holds what `zoo` runs to `[project]
-# dependencies`. The benchmark tooling is left out, as it imports the
-# `benchmarks` group; the pre-commit hook's second run covers it and the tests.
-extend_exclude = ["vollo_model_zoo/benchmark\\.py", "vollo_model_zoo/plot\\.py"]
-# The package itself, and the sibling nano-llm.py imports when run as a script.
-known_first_party = ["mamba2", "vollo_model_zoo"]
+# `uv run deptry vollo_model_zoo` holds the installed package to `[project]
+# dependencies`. The pre-commit hook's second run covers the tests and
+# `benchmarking/`, which import the dependency groups.
+#
+# First party: the two packages, and the sibling nano-llm.py imports when run
+# as a script.
+known_first_party = ["benchmarking", "mamba2", "vollo_model_zoo"]
 
 [tool.deptry.package_module_name_map]
 flash-linear-attention = "fla"

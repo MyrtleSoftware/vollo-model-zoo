@@ -40,8 +40,8 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
-  benchmark.py, parse.py, plot.py, report.py, version.py
-                 what the weekly workflow generates benchmarks/ and plots/ with
+benchmarking/    what the weekly workflow generates benchmarks/ and plots/ with;
+                 not installed, run as `python -m benchmarking.<module>`
 tests/
   test_models.py   every model on every config
   test_catalog.py  the model file contract
@@ -144,9 +144,10 @@ The existing models are the examples to copy; the table says which.
   pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
   (`mamba2.py`).
 - **Latency.** The VM models compute only, not IO to and from the host.
-  `zoo.py`, `report.py` and `benchmarks/README.md` print the same sentence
-  saying so; keep them the same. `latency_spaced` is one inference alone,
-  `latency_contiguous` back to back, and a change can move only one of them.
+  `zoo.py`, `benchmarking/report.py` and `benchmarks/README.md` print the same
+  sentence saying so; keep them the same. `latency_spaced` is one inference
+  alone, `latency_contiguous` back to back, and a change can move only one of
+  them.
 - **`quick_compile=True`** trades optimization for compile time. Remove it
   when comparing small differences.
 - **The FLA ports** share helpers (`_exp`, `_short_conv`, `_ShortConvolution`,

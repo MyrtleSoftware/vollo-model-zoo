@@ -14,14 +14,15 @@ repos:
         language: system
         types_or: [python, pyi]
       # Imports against declared dependencies, in two runs. The first holds
-      # what `zoo` runs to `[project] dependencies` (see `[tool.deptry]`). The
-      # second holds the tests and benchmark tooling to what is declared in
-      # any group, so nothing is imported that is only installed transitively.
+      # the installed package to `[project] dependencies`, so `uv run zoo`
+      # needs no dependency group. The second holds the tests and the
+      # benchmark tooling to what is declared in any group, so nothing is
+      # imported that is only installed transitively.
       - id: deptry
         name: deptry
         entry: >-
           sh -c 'uv run --no-sync deptry vollo_model_zoo &&
-          uv run --no-sync deptry tests vollo_model_zoo
+          uv run --no-sync deptry tests benchmarking
           --exclude "\.venv" --ignore DEP002,DEP004'
         language: system
         pass_filenames: false

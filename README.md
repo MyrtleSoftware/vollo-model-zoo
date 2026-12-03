@@ -870,15 +870,16 @@ A few things to be aware of:
 
 ## Other utilities
 
-Alongside the primary `zoo` command a few utilities are available to run in
-this repo. Their dependencies are in the `benchmarks` group, hence the
-`--group benchmarks`:
+Alongside the primary `zoo` command, the tooling behind the benchmarks is in
+[`benchmarking/`](./benchmarking). It is not installed with the zoo, so run it
+from a checkout of this repo. Its dependencies are in the `benchmarks` group,
+hence the `--group benchmarks`:
 
 - To generate a JSON file containing all the model/configuration combinations
   in the zoo run:
 
   ```fish
-  uv run --group benchmarks benchmark --json_output ./benchmarks/my-benchmark.json
+  uv run --group benchmarks python -m benchmarking.benchmark --json_output ./benchmarks/my-benchmark.json
   ```
 
   Left to itself it writes `./benchmarks/vollo_<sdk>+zoo.<zoo>.json`, naming
@@ -888,13 +889,14 @@ this repo. Their dependencies are in the `benchmarks` group, hence the
 - To plot multiple benchmark JSON files run:
 
   ```fish
-  uv run --group benchmarks plot ./benchmarks/*.json
+  uv run --group benchmarks python -m benchmarking.plot ./benchmarks/*.json
   ```
 
 - To generate a markdown report from the benchmarks and (optionally) plots run:
 
   ```fish
-  uv run --group benchmarks report ./benchmarks/my-benchmark.json --plots ./plots/*.svg
+  uv run --group benchmarks python -m benchmarking.report \
+    ./benchmarks/my-benchmark.json --plots ./plots/*.svg
   ```
 
   This is used to generate the [benchmark README](./benchmarks/README.md).
