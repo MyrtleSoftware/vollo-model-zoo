@@ -332,12 +332,9 @@ SIZES = [
     # Two of the small size, as two of the baseline's fp32 states overflow a
     # V80 core's tensor RAM.
     dict(hidden_size=384, num_heads=12, fp32=False, layers=2),
-    dict(hidden_size=384, num_heads=12, fp32=True, layers=2),
     # ~1M parameters baseline
     dict(hidden_size=576, num_heads=18, fp32=False, layers=1),
     dict(hidden_size=576, num_heads=18, fp32=True, layers=1),
-    dict(hidden_size=768, num_heads=24, fp32=False, layers=1),
-    dict(hidden_size=768, num_heads=24, fp32=True, layers=1),
 ]
 
 
