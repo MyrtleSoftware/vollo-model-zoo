@@ -72,7 +72,10 @@ def _round_impl(n: int, trunc: bool):
     """
 
     cpp = load_inline(
-        name="inline_extension",
+        # One name per source. Under one name torch tells sources apart by a
+        # version counter that lives in each process, so with `pytest -n` a
+        # process could load another's build, rounding to the wrong width.
+        name=f"round_mantisa_{n}_{trunc_flag}",
         cpp_sources=source,
         functions="round_mantisa",
     )
