@@ -565,7 +565,26 @@ def instance(
 
 
 SIZES = [
-    # FLA's ABCConfig default of 64 slots, at the ~1M parameters baseline
+    # FLA's ABCConfig default of 64 slots.
+    dict(
+        hidden_size=256,
+        num_heads=6,
+        expand_k=192 / 256,
+        expand_v=192 / 256,
+        num_slots=64,
+        fp32=False,
+        layers=1,
+    ),
+    dict(
+        hidden_size=256,
+        num_heads=6,
+        expand_k=192 / 256,
+        expand_v=192 / 256,
+        num_slots=64,
+        fp32=True,
+        layers=1,
+    ),
+    # ~1M parameters baseline
     dict(
         hidden_size=448,
         num_heads=6,
