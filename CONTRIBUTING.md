@@ -120,7 +120,7 @@ With the dependency groups installed (see above), run the tests with:
 uv run pytest
 ```
 
-Most of the time goes on compiling every model for every config, so pick out
+Most of the time goes on compiling every model across configs, so pick out
 your model while iterating:
 
 ```fish

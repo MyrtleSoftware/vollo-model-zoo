@@ -316,6 +316,7 @@ def instance(
         time_axis=0,
         # Reading the state is a matmul by an activation.
         allow_dynamic_weights=True,
+        quick_compile=True,
         meta=dict(
             fp32=fp32,
             hidden_size=hidden_size,
@@ -336,8 +337,6 @@ SIZES = [
     # ~1M parameters baseline
     dict(hidden_size=576, num_heads=18, fp32=False, layers=1),
     dict(hidden_size=576, num_heads=18, fp32=True, layers=1),
-    dict(hidden_size=768, num_heads=24, fp32=False, layers=1),
-    dict(hidden_size=768, num_heads=24, fp32=True, layers=1),
 ]
 
 

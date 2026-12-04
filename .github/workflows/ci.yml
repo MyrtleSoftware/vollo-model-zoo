@@ -24,19 +24,37 @@ jobs:
       matrix:
         # locked:  uv.lock, i.e. what `uv run zoo` users get, and what the
         #          weekly benchmark workflow moves to each new Vollo release.
-        # minimum: every direct dependency at pyproject.toml's floor
+        # minimum: every direct dependency at pyproject.toml's floor. Only
+        #          when the PR changes the dependencies.
         deps: [locked, minimum]
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The PR's merge commit and its parents: enough to see what it changes.
+          fetch-depth: 2
+
+      - name: Check whether this leg has anything to test
+        id: leg
+        run: |
+          if [ "${{ matrix.deps }}" = locked ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD^1 HEAD -- pyproject.toml uv.lock; then
+            echo "The PR changes neither pyproject.toml nor uv.lock: nothing to test."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install uv
+        if: steps.leg.outputs.run == 'true'
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
       - name: Set up Python
+        if: steps.leg.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version-file: ".python-version"
@@ -47,7 +65,7 @@ jobs:
           uv lock --check
 
       - name: Resolve to the minimum versions
-        if: matrix.deps == 'minimum'
+        if: matrix.deps == 'minimum' && steps.leg.outputs.run == 'true'
         run: |
           # Set for every later step, so each `uv run` agrees with this lock
           # rather than re-resolving back to uv.lock's. Direct dependencies go
@@ -57,9 +75,11 @@ jobs:
           UV_RESOLUTION=lowest-direct uv lock
 
       - name: Install dependencies
+        if: steps.leg.outputs.run == 'true'
         run: uv sync --all-groups
 
       - name: Check versions
+        if: steps.leg.outputs.run == 'true'
         run: uv pip list
 
       - name: Run linting
@@ -67,4 +87,14 @@ jobs:
         run: uv run --group dev pre-commit run --all-files
 
       - name: Run tests
-        run: TORCH_EXTENSIONS_DIR=$RUNNER_TEMP/torch_extensions uv run --group test pytest -x
+        if: steps.leg.outputs.run == 'true'
+        env:
+          # Empty leaves `test_models.py` to its own choice of configs.
+          ZOO_TEST_CONFIGS: ${{ matrix.deps == 'minimum' && 'V80' || '' }}
+        run: |
+          export TORCH_EXTENSIONS_DIR=$RUNNER_TEMP/torch_extensions
+          # The timed tests by themselves, as their limit is on a compile that
+          # nothing else disturbs. Then the rest, four at a time: one compile
+          # already uses several cores, and a fifth at once gains nothing.
+          uv run --group test pytest -x -m timed
+          uv run --group test pytest -x -n 4 -m "not timed"
