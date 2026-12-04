@@ -20,7 +20,7 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
 
             ok = res["Ok"]
             meta = ok.get("meta", {})
-            meta_str = ", ".join(f"{k}={v}" for k, v in meta.items())
+            meta_str = ", ".join(f"{k}={_fmt(v)}" for k, v in meta.items())
             records.append(
                 {
                     "version": version,
@@ -36,6 +36,14 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
         print(f"Warning: Failed to process '{json_file}': {e}")
 
     return records
+
+
+def _fmt(value) -> str:
+    """
+    A meta value as a legend or table shows it: a float computed in `SIZES`
+    (`172032 / 448 / 448`) to three significant figures, not seventeen.
+    """
+    return f"{value:.3g}" if isinstance(value, float) else str(value)
 
 
 @beartype
