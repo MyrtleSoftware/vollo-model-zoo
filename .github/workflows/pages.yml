@@ -11,6 +11,8 @@ on:
       - "benchmark/site/**"
       - "benchmark/*.py"
       - ".github/workflows/pages.yml"
+      # The page's plotly.js comes from the plotly package it pins.
+      - "uv.lock"
   workflow_dispatch:
 
 permissions:

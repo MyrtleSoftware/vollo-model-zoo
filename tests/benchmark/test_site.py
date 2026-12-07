@@ -1,3 +1,6 @@
+import sys
+from pathlib import Path
+
 from benchmark import site
 
 
@@ -29,3 +32,18 @@ def test_versions_stay_in_order_when_a_size_starts_later():
     assert data["versions"] == old + [new]
     series = {s["meta"]: s["version"] for s in data["models"]["model"]["V80"]}
     assert series == {"dim=384": [new], "dim=400": old}
+
+
+def test_site_serves_the_locked_plotly_js(tmp_path, monkeypatch):
+    """
+    The page loads `plotly.min.js` from beside it, so the build must copy in
+    the one the locked plotly package ships.
+    """
+    data = max((Path(__file__).parents[2] / "benchmark/data").glob("*.json"))
+    monkeypatch.setattr(sys, "argv", ["site", str(data), "--output", str(tmp_path)])
+
+    assert site.main() == 0
+
+    served = (tmp_path / "plotly.min.js").read_bytes()
+    assert served == site._PLOTLY_JS.read_bytes()
+    assert b'src="plotly.min.js"' in (tmp_path / "index.html").read_bytes()

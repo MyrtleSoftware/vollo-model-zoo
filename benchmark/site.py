@@ -12,6 +12,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import plotly
 from beartype import beartype
 from packaging.version import parse as parse_version
 
@@ -19,6 +20,9 @@ from benchmark.parse import parse_records_from_json
 from benchmark.version import describe_version
 
 _PAGE = Path(__file__).parent / "site"
+# The plotly.js that the Python package ships, so `uv.lock` pins the page's
+# Plotly and the page loads nothing from another site.
+_PLOTLY_JS = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
 
 
 @beartype
@@ -42,6 +46,7 @@ def main() -> int:
         return 1
 
     shutil.copytree(_PAGE, args.output, dirs_exist_ok=True)
+    shutil.copy(_PLOTLY_JS, args.output / "plotly.min.js")
     with open(args.output / "data.json", "w") as f:
         json.dump(site_data(records), f, separators=(",", ":"))
 

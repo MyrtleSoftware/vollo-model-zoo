@@ -4,8 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Vollo Model Zoo Benchmarks</title>
-    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+    <!-- Copied in by `site.py`, from the plotly package in `uv.lock`. -->
+    <script src="plotly.min.js" charset="utf-8"></script>
     <style>
+      /* Always room for the scrollbar, so the ~1M chart, drawn before the
+         model charts make the page scroll, keeps the width it was laid out at. */
+      html {
+        overflow-y: scroll;
+      }
       body {
         font-family: system-ui, sans-serif;
         max-width: 1400px;
@@ -99,6 +105,8 @@
       const latencySelect = document.getElementById("latency");
       const charts = document.getElementById("charts");
       const toc = document.getElementById("toc");
+      // plotly.js 4 shows an "Upload to Cloud" button by default.
+      const plotConfig = { responsive: true, displaylogo: false, showSendToCloud: false };
 
       function plot(data, model, div) {
         const sizes = data.models[model][configSelect.value];
@@ -119,14 +127,14 @@
           traces,
           {
             xaxis: { type: "category", categoryorder: "array", categoryarray: versions, tickangle: -45 },
-            yaxis: { title: "Latency (us)", rangemode: "tozero" },
+            yaxis: { title: { text: "Latency (us)" }, rangemode: "tozero" },
             // Room for the plot, plus a legend row per size below it.
             height: 420 + 22 * sizes.length,
             showlegend: true,
             legend: { orientation: "h", y: -0.3, yanchor: "top" },
             margin: { t: 10, r: 10, b: 10 },
           },
-          { responsive: true, displaylogo: false },
+          plotConfig,
         );
       }
 
@@ -154,10 +162,9 @@
 
       // Name every point beside it: the first of several spots that overlaps
       // no point or label already placed, with a thin leader line once it
-      // has to stand off. Measured in pixels after Plotly has laid out the axes.
-      function placeLabels(div, points) {
-        const { xaxis, yaxis, margin } = div._fullLayout;
-        const px = (p) => [margin.l + xaxis.l2p(Math.log10(p.spaced)), margin.t + yaxis.l2p(Math.log10(p.contiguous))];
+      // has to stand off. Measured in pixels on `frame`'s plot area.
+      function placeLabels(frame, points) {
+        const px = (p) => [frame.x(Math.log10(p.spaced)), frame.y(Math.log10(p.contiguous))];
         const taken = points.map((p) => {
           const [x, y] = px(p);
           return [x - 6, y - 6, x + 6, y + 6];
@@ -250,30 +257,36 @@
           tickcolor: "#8a8984",
           minor: { ticks: "outside", ticklen: 3, tickcolor: "#c3c2b7", showgrid: false },
         });
+        const margin = { t: 20, r: 30, b: 60, l: 70 };
+        const height = 620;
         const layout = {
           xaxis: axis("Spaced latency, one inference alone (us)  ← lower is better"),
           yaxis: axis("Contiguous latency, back to back (us)  ← lower is better"),
-          height: 620,
+          height,
           showlegend: false,
           plot_bgcolor: "#fcfcfb",
           paper_bgcolor: "#fcfcfb",
-          margin: { t: 20, r: 30, b: 60, l: 70 },
+          margin,
           annotations: [],
         };
         // Placed in pixels, so placed again whenever a window resize rescales
         // the axes (`responsive` relayouts with `autosize`).
         relabelSummary = () => {
-          const { annotations, taken } = placeLabels(div, points);
+          // The plot area in pixels, from the layout set above and the width
+          // `responsive` sizes the plot to. Both axes span [lo, hi] (log).
+          const [w0, h0] = [div.clientWidth - margin.l - margin.r, height - margin.t - margin.b];
+          const along = (v) => (v - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo));
+          const frame = { x: (v) => margin.l + along(v) * w0, y: (v) => margin.t + (1 - along(v)) * h0 };
+          const { annotations, taken } = placeLabels(frame, points);
           // Name the dashed line along it, at the first spot from the top
           // whose (rotated, so boxed) extent clears every point and label.
-          const { xaxis, yaxis, margin } = div._fullLayout;
-          const slope = Math.atan2(yaxis._length, xaxis._length);
+          const slope = Math.atan2(h0, w0);
           const [span, shift] = [140, 12];
           const [w, h] = [span * Math.cos(slope), span * Math.sin(slope) + 14];
           let at = Math.log10(hi / 2.6);
           for (let t = 0.85; t >= 0.15; t -= 0.05) {
             const v = Math.log10(lo) + t * (Math.log10(hi) - Math.log10(lo));
-            const [cx, cy] = [margin.l + xaxis.l2p(v), margin.t + yaxis.l2p(v) - shift];
+            const [cx, cy] = [frame.x(v), frame.y(v) - shift];
             const box = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
             if (taken.every((b) => box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3])) {
               at = v;
@@ -291,7 +304,7 @@
           };
           Plotly.relayout(div, { annotations: [line, ...annotations] });
         };
-        Plotly.react(div, traces, layout, { responsive: true, displaylogo: false }).then(() => {
+        Plotly.react(div, traces, layout, plotConfig).then(() => {
           if (!summaryHooked) div.on("plotly_relayout", (e) => e.autosize && relabelSummary());
           summaryHooked = true;
           relabelSummary();

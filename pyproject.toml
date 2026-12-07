@@ -43,6 +43,9 @@ benchmarks = [
   # (`pages.yml`) can take this group alone, without torch and the SDK.
   "beartype>=0.19.0",
   "packaging>=24.0",
+  # Only for the plotly.js it ships, which the website serves itself, so
+  # `uv.lock` pins the page's Plotly. plotly 7.2 ships plotly.js 4.1.
+  "plotly>=7.2.0",
   "tqdm>=4.66.0",
 ]
 test = [
