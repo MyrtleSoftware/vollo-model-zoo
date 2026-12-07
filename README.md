@@ -897,11 +897,16 @@ hence the `--group benchmarks`:
   This is used to generate the [benchmark README](./benchmark/README.md).
 
 - To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
-  which plots every benchmark JSON file, run:
+  which plots every benchmark JSON file, into `_site/` run:
 
   ```fish
   uv run --group benchmarks python -m benchmark.site ./benchmark/data/*.json
-  python -m http.server -d _site
+  ```
+
+  then serve it at <http://localhost:8000>:
+
+  ```fish
+  uv run --no-sync python -m http.server -d _site
   ```
 
   `pages.yml` builds and deploys it on every merge that changes the data.
