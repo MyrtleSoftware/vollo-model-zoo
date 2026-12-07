@@ -4813,12 +4813,9 @@
               "microseconds": 5.659999847412109
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -4834,12 +4831,9 @@
               "microseconds": 6.013333320617676
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -4857,12 +4851,9 @@
               "microseconds": 5.145454406738281
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -4878,12 +4869,9 @@
               "microseconds": 5.4666666984558105
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -4901,12 +4889,9 @@
               "microseconds": 5.625
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -4922,12 +4907,9 @@
               "microseconds": 6.084374904632568
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -4945,12 +4927,9 @@
               "microseconds": 5.412499904632568
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 3,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -4966,12 +4945,9 @@
               "microseconds": 5.34375
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 3,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -4989,12 +4965,9 @@
               "microseconds": 5.625
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -5010,12 +4983,9 @@
               "microseconds": 6.084374904632568
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
