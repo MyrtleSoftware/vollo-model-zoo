@@ -83,7 +83,6 @@ def instance(
         meta=dict(
             dim=dim,
             hidden=hidden_dim,
-            activation="SwiGLU",
             fused=fuse,
         ),
     )

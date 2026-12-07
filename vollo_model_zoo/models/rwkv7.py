@@ -511,9 +511,9 @@ def instance(
         for i in range(layers)
     )
 
-    meta = dict(fp32=fp32, hidden_size=hidden_size, head_dim=head_dim, layers=layers)
+    meta = dict(fp32=fp32, hidden=hidden_size, dh=head_dim, layers=layers)
     if key_dim is not None:
-        meta["key_dim"] = key_dim
+        meta["dk"] = key_dim
 
     return dict(
         model=model,

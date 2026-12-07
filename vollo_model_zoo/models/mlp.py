@@ -80,8 +80,7 @@ def instance(
         time_axis=1,
         meta=dict(
             layers=num_layers,
-            n_features=hidden_features,
-            activation="ReLU",
+            features=hidden_features,
         ),
     )
 
