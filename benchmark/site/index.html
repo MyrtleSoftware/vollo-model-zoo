@@ -308,6 +308,8 @@
             return link;
           }),
         );
+        // Free the old plots, and the resize listeners `responsive` gave them.
+        for (const div of charts.querySelectorAll(".chart")) Plotly.purge(div);
         charts.replaceChildren(
           ...models.map((model) => {
             const card = document.createElement("section");
