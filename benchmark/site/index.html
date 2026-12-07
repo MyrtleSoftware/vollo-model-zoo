@@ -52,6 +52,9 @@
         font-size: 1.1rem;
         margin: 0.25rem 0;
       }
+      #summary {
+        margin-top: 1rem;
+      }
     </style>
   </head>
   <body>
@@ -75,6 +78,16 @@
         </select>
       </label>
     </div>
+    <section class="card" id="summary">
+      <h2>Every model at ~1M parameters</h2>
+      <p class="note">
+        Each model's size closest to 1M parameters, as in the
+        <a href="https://github.com/MyrtleSoftware/vollo-model-zoo/blob/main/benchmark/README.md">benchmark report</a>,
+        at the latest version. A model on the dashed line runs back-to-back inferences as fast as
+        one alone; one above it waits on its previous inference. Hover a point for its size.
+      </p>
+      <div id="summary-chart"></div>
+    </section>
     <p class="note">
       Each line is one size, labelled by its parameters. Click a legend entry to
       hide it, double-click to show it alone.
@@ -118,9 +131,166 @@
         );
       }
 
+      // Each model's size closest to 1M parameters at the config's latest
+      // version, as `report.py` chooses for the benchmark README's table.
+      function summaryPoints(data, config) {
+        const latestOf = (s) => s.version[s.version.length - 1];
+        const rank = new Map(data.versions.map((v, i) => [v, i]));
+        const points = [];
+        for (const [model, configs] of Object.entries(data.models)) {
+          const sizes = configs[config];
+          if (!sizes) continue;
+          const latest = sizes.map(latestOf).reduce((a, b) => (rank.get(a) > rank.get(b) ? a : b));
+          const current = sizes.filter((s) => latestOf(s) === latest);
+          const best = current.reduce((a, b) =>
+            Math.abs(b.param_count - 1e6) < Math.abs(a.param_count - 1e6) ? b : a,
+          );
+          const i = best.version.length - 1;
+          points.push({ model, size: best, spaced: best.spaced[i], contiguous: best.contiguous[i], version: latest });
+        }
+        return points;
+      }
+
+      // Name every point beside it: the first of several spots that overlaps
+      // no point or label already placed, with a thin leader line once it
+      // has to stand off. Measured in pixels after Plotly has laid out the axes.
+      function placeLabels(div, points) {
+        const { xaxis, yaxis, margin } = div._fullLayout;
+        const px = (p) => [margin.l + xaxis.l2p(Math.log10(p.spaced)), margin.t + yaxis.l2p(Math.log10(p.contiguous))];
+        const taken = points.map((p) => {
+          const [x, y] = px(p);
+          return [x - 6, y - 6, x + 6, y + 6];
+        });
+        const free = (b) => taken.every((t) => b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]);
+        const spots = [[10, 0], [-10, 0], [0, -14], [0, 14], [10, -12], [-10, -12], [10, 12], [-10, 12]];
+        for (const r of [30, 45, 60]) for (const a of [-45, 45, -90, 90, -135, 135, 0, 180]) {
+          spots.push([r * Math.cos((a * Math.PI) / 180), r * Math.sin((a * Math.PI) / 180)]);
+        }
+        const annotations = [];
+        // Most crowded first, while there's the most room.
+        const crowd = (p) => {
+          const [x, y] = px(p);
+          return points.filter((q) => Math.hypot(...px(q).map((v, i) => v - [x, y][i])) < 60).length;
+        };
+        for (const p of [...points].sort((a, b) => crowd(b) - crowd(a))) {
+          const [x, y] = px(p);
+          const w = 7 * p.model.length + 4;
+          const h = 16;
+          let chosen = spots[0];
+          for (const [dx, dy] of spots) {
+            const cx = x + dx + (dx > 0 ? w / 2 : dx < 0 ? -w / 2 : 0);
+            const cy = y + dy + (dy > 0 ? h / 2 : dy < 0 ? -h / 2 : 0);
+            const box = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+            if (free(box)) {
+              chosen = [dx, dy];
+              taken.push(box);
+              break;
+            }
+          }
+          const [dx, dy] = chosen;
+          const far = Math.hypot(dx, dy) > 16;
+          annotations.push({
+            x: Math.log10(p.spaced),
+            y: Math.log10(p.contiguous),
+            text: p.model,
+            showarrow: true,
+            arrowhead: 0,
+            arrowwidth: far ? 0.8 : 0,
+            arrowcolor: far ? "#2a78d6" : "rgba(0,0,0,0)",
+            ax: dx,
+            ay: dy,
+            xanchor: dx > 0 ? "left" : dx < 0 ? "right" : "center",
+            yanchor: dy > 0 ? "top" : dy < 0 ? "bottom" : "middle",
+            font: { size: 12, color: "#52514e" },
+            standoff: 3,
+          });
+        }
+        return { annotations, taken };
+      }
+
+      function plotSummary(data, config) {
+        const div = document.getElementById("summary-chart");
+        const points = summaryPoints(data, config);
+        const lo = Math.min(...points.flatMap((p) => [p.spaced, p.contiguous])) / 1.3;
+        const hi = Math.max(...points.flatMap((p) => [p.spaced, p.contiguous])) * 1.3;
+        const traces = [
+          {
+            x: [lo, hi],
+            y: [lo, hi],
+            mode: "lines",
+            line: { color: "#8a8984", width: 1, dash: "dash" },
+            hoverinfo: "skip",
+          },
+          {
+            x: points.map((p) => p.spaced),
+            y: points.map((p) => p.contiguous),
+            mode: "markers",
+            marker: { size: 9, color: "#2a78d6", line: { color: "white", width: 1.5 } },
+            customdata: points.map((p) => [p.model, p.size.meta || "(default)", p.size.param_count.toLocaleString(), p.version]),
+            hovertemplate:
+              "<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[2]} params" +
+              "<br>spaced %{x:.2f} us, contiguous %{y:.2f} us<br>%{customdata[3]}<extra></extra>",
+          },
+        ];
+        const axis = (title) => ({
+          type: "log",
+          title: { text: title, font: { color: "#52514e" } },
+          range: [Math.log10(lo), Math.log10(hi)],
+          tickvals: [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100],
+          ticktext: ["0.1", "0.2", "0.5", "1", "2", "5", "10", "20", "50", "100"],
+          showgrid: false,
+          zeroline: false,
+          showline: true,
+          linecolor: "#8a8984",
+          ticks: "outside",
+          tickcolor: "#8a8984",
+          minor: { ticks: "outside", ticklen: 3, tickcolor: "#c3c2b7", showgrid: false },
+        });
+        const layout = {
+          xaxis: axis("Spaced latency, one inference alone (us)  ← lower is better"),
+          yaxis: axis("Contiguous latency, back to back (us)  ← lower is better"),
+          height: 620,
+          showlegend: false,
+          plot_bgcolor: "#fcfcfb",
+          paper_bgcolor: "#fcfcfb",
+          margin: { t: 20, r: 30, b: 60, l: 70 },
+          annotations: [],
+        };
+        Plotly.react(div, traces, layout, { responsive: true, displaylogo: false }).then(() => {
+          const { annotations, taken } = placeLabels(div, points);
+          // Name the dashed line along it, at the first spot from the top
+          // whose (rotated, so boxed) extent clears every point and label.
+          const { xaxis, yaxis, margin } = div._fullLayout;
+          const slope = Math.atan2(yaxis._length, xaxis._length);
+          const [span, shift] = [140, 12];
+          const [w, h] = [span * Math.cos(slope), span * Math.sin(slope) + 14];
+          let at = Math.log10(hi / 2.6);
+          for (let t = 0.85; t >= 0.15; t -= 0.05) {
+            const v = Math.log10(lo) + t * (Math.log10(hi) - Math.log10(lo));
+            const [cx, cy] = [margin.l + xaxis.l2p(v), margin.t + yaxis.l2p(v) - shift];
+            const box = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+            if (taken.every((b) => box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3])) {
+              at = v;
+              break;
+            }
+          }
+          const line = {
+            x: at,
+            y: at,
+            text: "contiguous = spaced",
+            showarrow: false,
+            textangle: -slope * (180 / Math.PI),
+            yshift: shift,
+            font: { size: 11, color: "#8a8984" },
+          };
+          Plotly.relayout(div, { annotations: [line, ...annotations] });
+        });
+      }
+
       function render(data) {
         const config = configSelect.value;
         location.hash = `${config}/${latencySelect.value}`;
+        plotSummary(data, config);
         const models = Object.keys(data.models).filter((m) => config in data.models[m]);
         toc.replaceChildren(
           "Models:",
