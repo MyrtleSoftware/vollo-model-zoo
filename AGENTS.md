@@ -77,9 +77,7 @@ tests/
 - `meta` holds only what differs between `SIZES`, under short keys (`hidden`,
   `heads`, `dh`, `ek`), so the legend stays readable. A hyperparameter every size
   shares doesn't tell the lines apart, and neither does a value derived from the
-  config (a head-partition count), since a plot covers one config. Models
-  benchmarked before this rule keep their labels, since renaming them would
-  break their plotted history.
+  config (a head-partition count), since a plot covers one config.
 - Tools outside the repo use `catalog.listing()` and `catalog.build()`; keep
   their signatures.
 - Tests import a hyphenated model file with `importlib.import_module`.

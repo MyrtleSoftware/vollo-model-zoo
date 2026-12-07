@@ -20,8 +20,7 @@ minimal example. Top to bottom, a file has:
    shapes in `forward`'s docstring and `_`-prefixed helper modules.
 3. `instance(<hyperparameters>, config)`, which builds one size and returns the
    model, an example input `x`, the input's `time_axis` (or `None` if the model
-   doesn't stream) and the `meta` shown in the results table: only the
-   hyperparameters that differ between sizes, under short names.
+   doesn't stream) and the `meta` shown in the results table.
 4. `SIZES`, the sizes to sweep (see below).
 5. The `__main__` block, copied verbatim from `mlp.py`.
 
