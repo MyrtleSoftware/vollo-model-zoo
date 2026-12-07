@@ -14647,12 +14647,9 @@
               "microseconds": 3.9533333778381348
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14668,12 +14665,9 @@
               "microseconds": 5.106666564941406
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": true,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14689,12 +14683,9 @@
               "microseconds": 5.856666564941406
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -14712,12 +14703,9 @@
               "microseconds": 3.5939393043518066
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14733,12 +14721,9 @@
               "microseconds": 4.6424241065979
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": true,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14754,12 +14739,9 @@
               "microseconds": 5.32424259185791
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -14777,12 +14759,9 @@
               "microseconds": 4.215624809265137
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14801,12 +14780,9 @@
               "microseconds": 5.990624904632568
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -14824,12 +14800,9 @@
               "microseconds": 4.040625095367432
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 3,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14848,12 +14821,9 @@
               "microseconds": 5.228125095367432
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 3,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
@@ -14871,12 +14841,9 @@
               "microseconds": 4.215624809265137
             },
             "meta": {
-              "d_model": 256,
-              "d_head": 32,
-              "expand": 1.5,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 256,
+              "expand": 1.5
             }
           }
         },
@@ -14895,12 +14862,9 @@
               "microseconds": 5.990624904632568
             },
             "meta": {
-              "d_model": 384,
-              "d_head": 32,
-              "expand": 2.0,
-              "n_layers": 1,
-              "head_partitions": 6,
-              "ffn_fp8": false
+              "fp32": false,
+              "hidden": 384,
+              "expand": 2.0
             }
           }
         }
