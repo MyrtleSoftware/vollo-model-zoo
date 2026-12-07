@@ -273,7 +273,7 @@ def instance(
         time_axis=0,
         meta=dict(
             fp32=fp32,
-            hidden_size=hidden_size,
+            hidden=hidden_size,
             layers=layers,
         ),
     )

@@ -532,10 +532,8 @@ def instance(
         quick_compile=True,
         meta=dict(
             fp32=fp32,
-            hidden_size=hidden_size,
-            num_heads=num_heads,
-            head_dim=head_dim,
-            num_slots=num_slots,
+            hidden=hidden_size,
+            dh=head_dim,
             layers=layers,
         ),
     )
