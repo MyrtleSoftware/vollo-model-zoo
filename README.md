@@ -903,7 +903,7 @@ hence the `--group benchmarks`:
   uv run --group benchmarks python -m benchmark.site ./benchmark/data/*.json
   ```
 
-  then serve it at <http://localhost:8000>:
+  then serve it at `http://localhost:8000`:
 
   ```fish
   uv run --no-sync python -m http.server -d _site
