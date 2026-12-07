@@ -338,9 +338,9 @@ def instance(
         allow_dynamic_weights=True,
         meta=dict(
             fp32=fp32,
-            hidden_size=hidden_size,
-            num_attention_heads=num_attention_heads,
-            head_dim=head_dim,
+            hidden=hidden_size,
+            heads=num_attention_heads,
+            dh=head_dim,
             layers=layers,
         ),
     )

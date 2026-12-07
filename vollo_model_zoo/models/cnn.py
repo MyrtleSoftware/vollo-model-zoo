@@ -117,9 +117,8 @@ def instance(
         x=input,
         time_axis=2,
         meta=dict(
-            layers=num_layers,
             channels=channels,
-            kernel_size=kernel_size,
+            kernel=kernel_size,
         ),
     )
 

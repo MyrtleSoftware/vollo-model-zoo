@@ -74,6 +74,10 @@ tests/
 - A size's `meta` is its label in the benchmark plots, so changing it starts a
   new series. An argument added to an existing model goes into `meta` only when
   it is set (`mamba1.py`'s `fp32`).
+- `meta` holds only what differs between `SIZES`, under short keys (`hidden`,
+  `heads`, `dh`, `ek`), so the legend stays readable. A hyperparameter every size
+  shares doesn't tell the lines apart, and neither does a value derived from the
+  config (a head-partition count), since a plot covers one config.
 - Tools outside the repo use `catalog.listing()` and `catalog.build()`; keep
   their signatures.
 - Tests import a hyphenated model file with `importlib.import_module`.

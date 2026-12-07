@@ -517,10 +517,10 @@ def instance(
         allow_dynamic_weights=True,
         meta=dict(
             fp32=fp32,
-            hidden_size=hidden_size,
-            num_heads=num_heads,
-            expand_k=expand_k,
-            expand_v=expand_v,
+            hidden=hidden_size,
+            heads=num_heads,
+            ek=expand_k,
+            ev=expand_v,
             layers=layers,
         ),
     )
