@@ -39,13 +39,10 @@ markers = [
 [dependency-groups]
 # What `benchmark/` imports: the weekly benchmark workflow.
 benchmarks = [
-  # Also here, not only in `dependencies`, so the website build
-  # (`pages.yml`) can take this group alone, without torch and the SDK.
+  # Here so the website build (`pages.yml`) can take this group alone.
   "beartype>=0.19.0",
   "packaging>=24.0",
-  # Only for the plotly.js it ships, which the website serves itself, so
-  # `uv.lock` pins the page's Plotly. plotly 7.2 ships plotly.js 4.1. Held to
-  # one major: a new one brings a plotly.js major too, to check the page on.
+  # Only for the plotly.js it ships.
   "plotly>=7.2.0,<8",
   "tqdm>=4.66.0",
 ]
