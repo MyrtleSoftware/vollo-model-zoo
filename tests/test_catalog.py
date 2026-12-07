@@ -125,6 +125,28 @@ def test_build(model_name: str):
         inspect.signature(target).bind(**instance, config=config)
 
 
+@pytest.mark.parametrize("config", CONFIGS)
+@pytest.mark.parametrize("model_name", _MODELS)
+@beartype
+def test_meta_tells_sizes_apart(model_name: str, config: str):
+    """
+    Every size swept on a config has a `meta` of its own: `meta` labels the
+    size's line in that config's benchmark plot, so two sizes sharing one are
+    drawn as a single line. A multi-model file's entries are told apart by
+    `prog`, which `vollo_multi_model_info` adds to their `meta`.
+    """
+    seen = {}
+    for name, size in catalog.named_sizes(model_name).items():
+        if not vm.runs_on(size, config) or "_experimental" in size:
+            continue
+        instance = catalog.build(model_name, name, config)
+        for entry in instance.get("entries", [instance]):
+            meta = {"prog": entry.get("name"), **(entry.get("meta") or {})}
+            label = json.dumps(meta, sort_keys=True, default=str)
+            assert label not in seen, f"{name} and {seen[label]} share meta {label}"
+            seen[label] = name
+
+
 def test_build_unknown_size():
     with pytest.raises(ValueError, match="has no size"):
         catalog.build("mlp", "nope", "V80")
