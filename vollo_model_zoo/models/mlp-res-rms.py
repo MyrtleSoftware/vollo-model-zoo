@@ -126,7 +126,7 @@ def instance(
         meta=dict(
             dim=dim,
             hidden=hidden_dim,
-            act=activation,
+            activation=activation,
         ),
     )
 

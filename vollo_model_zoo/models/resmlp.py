@@ -164,7 +164,7 @@ def instance(
             dim=dim,
             patches=patches,
             layers=layers,
-            act=activation,
+            activation=activation,
         ),
     )
 

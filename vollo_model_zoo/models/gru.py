@@ -138,6 +138,7 @@ def instance(
         allow_dynamic_weights=True,
         meta=dict(
             fp32=fp32,
+            input=input_size,
             hidden=hidden_size,
             layers=layers,
         ),

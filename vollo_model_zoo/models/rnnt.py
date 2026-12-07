@@ -304,7 +304,7 @@ def multi_model_entries(
             streaming_axis=(0, 0),
             meta={
                 "hidden": pred_n_hid,
-                "joint": joint_n_hid,
+                "joint_hidden": joint_n_hid,
             },
         ),
         dict(
@@ -318,7 +318,7 @@ def multi_model_entries(
             streaming_axis=(0, 0, 0),
             meta={
                 "hidden": enc_n_hid,
-                "joint": joint_n_hid,
+                "joint_hidden": joint_n_hid,
             },
         ),
     ]

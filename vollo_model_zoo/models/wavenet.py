@@ -198,6 +198,7 @@ def instance(
         time_axis=2,
         meta=dict(
             layers=layers,
+            blocks=blocks,
             hidden=hidden,
         ),
     )

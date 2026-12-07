@@ -73,7 +73,7 @@ def instance(
         time_axis=1,
         meta=dict(
             layers=num_layers,
-            hidden=hidden_size,
+            hidden_size=hidden_size,
         ),
     )
 
