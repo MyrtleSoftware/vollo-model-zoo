@@ -107,6 +107,8 @@
       const toc = document.getElementById("toc");
       // plotly.js 4 shows an "Upload to Cloud" button by default.
       const plotConfig = { responsive: true, displaylogo: false, showSendToCloud: false };
+      // A parameter count to three figures: 16.5K, 137K, 2.13M.
+      const count = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 }).format;
 
       function plot(data, model, div) {
         const sizes = data.models[model][configSelect.value];
@@ -120,7 +122,7 @@
           y: s[key],
           name: s.meta || "(default)",
           mode: "lines+markers",
-          hovertemplate: `%{y:.2f} us<br>%{x}<br>${s.param_count.toLocaleString()} params<extra>%{fullData.name}</extra>`,
+          hovertemplate: `%{y:.2f} us<br>%{x}<br>${count(s.param_count)} params<extra>%{fullData.name}</extra>`,
         }));
         Plotly.react(
           div,
@@ -237,7 +239,7 @@
             y: points.map((p) => p.contiguous),
             mode: "markers",
             marker: { size: 9, color: "#2a78d6", line: { color: "white", width: 1.5 } },
-            customdata: points.map((p) => [p.model, p.size.meta || "(default)", p.size.param_count.toLocaleString(), p.version]),
+            customdata: points.map((p) => [p.model, p.size.meta || "(default)", count(p.size.param_count), p.version]),
             hovertemplate:
               "<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[2]} params" +
               "<br>spaced %{x:.2f} us, contiguous %{y:.2f} us<br>%{customdata[3]}<extra></extra>",
