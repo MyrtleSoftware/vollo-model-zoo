@@ -8,10 +8,18 @@
     <style>
       body {
         font-family: system-ui, sans-serif;
-        max-width: 1200px;
+        max-width: 1400px;
         margin: 0 auto;
         padding: 1rem 2rem;
         color: #1f2328;
+      }
+      .controls {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: white;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid #d1d9e0;
       }
       label {
         margin-right: 1.5rem;
@@ -20,11 +28,29 @@
         font-size: 1rem;
         padding: 0.2rem;
       }
-      .chart {
-        height: 480px;
-      }
       .note {
         color: #59636e;
+      }
+      #toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+      }
+      #charts {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(600px, 1fr));
+        gap: 1.5rem;
+        margin-top: 1rem;
+      }
+      .card {
+        border: 1px solid #d1d9e0;
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+        scroll-margin-top: 4rem;
+      }
+      .card h2 {
+        font-size: 1.1rem;
+        margin: 0.25rem 0;
       }
     </style>
   </head>
@@ -40,28 +66,32 @@
       Note: These latencies are from a (near cycle-accurate) software model but
       without IO (non-negligible for some models)
     </p>
-    <p>
-      <label>Model <select id="model"></select></label>
+    <div class="controls">
       <label>Config <select id="config"></select></label>
-    </p>
+      <label
+        >Latency
+        <select id="latency">
+          <option value="spaced">Spaced (one inference alone)</option>
+          <option value="contiguous">Contiguous (back to back)</option>
+        </select>
+      </label>
+    </div>
     <p class="note">
       Each line is one size, labelled by its parameters. Click a legend entry to
       hide it, double-click to show it alone.
     </p>
-    <div id="spaced" class="chart"></div>
-    <div id="contiguous" class="chart"></div>
+    <p id="toc"></p>
+    <div id="charts"></div>
 
     <script>
-      const modelSelect = document.getElementById("model");
       const configSelect = document.getElementById("config");
+      const latencySelect = document.getElementById("latency");
+      const charts = document.getElementById("charts");
+      const toc = document.getElementById("toc");
 
-      function fill(select, options, wanted) {
-        select.replaceChildren(...options.map((o) => new Option(o, o)));
-        if (options.includes(wanted)) select.value = wanted;
-      }
-
-      function plot(data, id, title, key) {
-        const sizes = data.models[modelSelect.value][configSelect.value];
+      function plot(data, model, div) {
+        const sizes = data.models[model][configSelect.value];
+        const key = latencySelect.value;
         // Only the versions this model and config were measured in, in
         // benchmark order (`site.py` sorts them), not order of appearance.
         const measured = new Set(sizes.flatMap((s) => s.version));
@@ -74,40 +104,64 @@
           hovertemplate: `%{y:.2f} us<br>%{x}<br>${s.param_count.toLocaleString()} params<extra>%{fullData.name}</extra>`,
         }));
         Plotly.react(
-          id,
+          div,
           traces,
           {
-            title,
-            xaxis: { type: "category", categoryorder: "array", categoryarray: versions, title: "Version (Vollo SDK + model zoo)" },
+            xaxis: { type: "category", categoryorder: "array", categoryarray: versions, tickangle: -45 },
             yaxis: { title: "Latency (us)", rangemode: "tozero" },
+            // Room for the plot, plus a legend row per size below it.
+            height: 420 + 22 * sizes.length,
             showlegend: true,
-            legend: { title: { text: "Parameters" } },
-            margin: { b: 140 },
+            legend: { orientation: "h", y: -0.3, yanchor: "top" },
+            margin: { t: 10, r: 10, b: 10 },
           },
-          { responsive: true },
+          { responsive: true, displaylogo: false },
         );
       }
 
       function render(data) {
-        location.hash = `${modelSelect.value}/${configSelect.value}`;
-        plot(data, "spaced", "Spaced latency (one inference alone)", "spaced");
-        plot(data, "contiguous", "Contiguous latency (back to back)", "contiguous");
+        const config = configSelect.value;
+        location.hash = `${config}/${latencySelect.value}`;
+        const models = Object.keys(data.models).filter((m) => config in data.models[m]);
+        toc.replaceChildren(
+          "Models:",
+          ...models.map((m) => {
+            const link = document.createElement("a");
+            link.href = `#${location.hash.slice(1)}`;
+            link.textContent = m;
+            link.onclick = (e) => {
+              e.preventDefault();
+              document.getElementById(`model-${m}`).scrollIntoView();
+            };
+            return link;
+          }),
+        );
+        charts.replaceChildren(
+          ...models.map((model) => {
+            const card = document.createElement("section");
+            card.className = "card";
+            card.id = `model-${model}`;
+            const title = document.createElement("h2");
+            title.textContent = model;
+            const div = document.createElement("div");
+            div.className = "chart";
+            card.append(title, div);
+            return card;
+          }),
+        );
+        for (const model of models) plot(data, model, document.querySelector(`#model-${model} .chart`));
       }
 
       fetch("data.json")
         .then((r) => r.json())
         .then((data) => {
           document.getElementById("latest").textContent = data.latest;
-          const [model, config] = decodeURIComponent(location.hash.slice(1)).split("/");
-          const models = Object.keys(data.models);
-          fill(modelSelect, models, model);
-          const configs = () => Object.keys(data.models[modelSelect.value]);
-          fill(configSelect, configs(), config);
-          modelSelect.onchange = () => {
-            fill(configSelect, configs(), configSelect.value);
-            render(data);
-          };
-          configSelect.onchange = () => render(data);
+          const configs = [...new Set(Object.values(data.models).flatMap(Object.keys))].sort();
+          configSelect.replaceChildren(...configs.map((c) => new Option(c, c)));
+          const [config, latency] = decodeURIComponent(location.hash.slice(1)).split("/");
+          configSelect.value = configs.includes(config) ? config : configs.includes("V80") ? "V80" : configs[0];
+          if (latency === "contiguous") latencySelect.value = latency;
+          configSelect.onchange = latencySelect.onchange = () => render(data);
           render(data);
         });
     </script>
