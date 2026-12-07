@@ -44,7 +44,8 @@ benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
   README.md      the generated report; do not edit by hand
-  data/          the generated results and plots; do not edit by hand
+  site/          the benchmark website's page, which plots data/ in the browser
+  data/          the generated results; do not edit by hand
 tests/
   models/
     test_models.py   every model on every config
@@ -71,9 +72,9 @@ tests/
   into it. If you change how `vollo_info` compiles, change `mlp.py`'s and
   `rnnt.py`'s blocks and every copy of them; `test_catalog.py` requires the
   copies to match.
-- A size's `meta` is its label in the benchmark plots, so changing it starts a
-  new series. An argument added to an existing model goes into `meta` only when
-  it is set (`mamba1.py`'s `fp32`).
+- A size's `meta` is its label in the benchmark website's plots, so changing it
+  starts a new series. An argument added to an existing model goes into `meta`
+  only when it is set (`mamba1.py`'s `fp32`).
 - `meta` holds only what differs between `SIZES`, under short keys (`hidden`,
   `heads`, `dh`, `ek`), so the legend stays readable. A hyperparameter every size
   shares doesn't tell the lines apart, and neither does a value derived from the
@@ -152,10 +153,10 @@ The existing models are the examples to copy; the table says which.
   pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
   (`mamba2.py`).
 - **Latency.** The VM models compute only, not IO to and from the host.
-  `zoo.py`, `benchmark/report.py` and `benchmark/README.md` print the
-  same sentence saying so; keep them the same. `latency_spaced` is one
-  inference alone, `latency_contiguous` back to back, and a change can move
-  only one of them.
+  `zoo.py`, `benchmark/report.py`, `benchmark/README.md` and
+  `benchmark/site/index.html` print the same sentence saying so; keep them
+  the same. `latency_spaced` is one inference alone, `latency_contiguous` back
+  to back, and a change can move only one of them.
 - **`quick_compile=True`** trades optimization for compile time. Remove it
   when comparing small differences.
 - **The FLA ports** share helpers (`_exp`, `_short_conv`, `_ShortConvolution`,

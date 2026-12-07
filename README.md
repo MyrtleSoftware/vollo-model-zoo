@@ -887,17 +887,26 @@ hence the `--group benchmarks`:
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
-- To plot multiple benchmark JSON files run:
-
-  ```fish
-  uv run --group benchmarks python -m benchmark.plot ./benchmark/data/*.json
-  ```
-
-- To generate a markdown report from the benchmarks and (optionally) plots run:
+- To generate a markdown report from a benchmark JSON file run:
 
   ```fish
   uv run --group benchmarks python -m benchmark.report \
-    ./benchmark/data/my-benchmark.json --plots ./benchmark/data/plots/*.svg
+    ./benchmark/data/my-benchmark.json
   ```
 
   This is used to generate the [benchmark README](./benchmark/README.md).
+
+- To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
+  which plots every benchmark JSON file, into `_site/` run:
+
+  ```fish
+  uv run --group benchmarks python -m benchmark.site ./benchmark/data/*.json
+  ```
+
+  then serve it at `http://localhost:8000`:
+
+  ```fish
+  uv run --no-sync python -m http.server -d _site
+  ```
+
+  `pages.yml` builds and deploys it on every merge that changes the data.
