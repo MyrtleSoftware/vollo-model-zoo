@@ -67,13 +67,9 @@ jobs:
         if: steps.check-version.outputs.should_update == 'true'
         run: uv run --no-sync python -m benchmark.benchmark --json_output "${{ steps.identity.outputs.file }}"
 
-      - name: Update plots
-        if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync python -m benchmark.plot ./benchmark/data/*.json
-
       - name: Update report
         if: steps.check-version.outputs.should_update == 'true'
-        run: uv run --no-sync python -m benchmark.report "${{ steps.identity.outputs.file }}" --plots ./benchmark/data/plots/*.svg
+        run: uv run --no-sync python -m benchmark.report "${{ steps.identity.outputs.file }}"
 
       - name: Compose pull request
         id: pr
@@ -106,7 +102,7 @@ jobs:
             fi
             if [ "$BENCHMARKED" = "true" ]; then
               echo "- Added \`${{ steps.identity.outputs.file }}\`, measured by model zoo ${ZOO}"
-              echo "- Regenerated plots in \`benchmark/data/plots/\`"
+              echo "- The benchmark website is rebuilt from it on merge, by \`pages.yml\`"
               echo "- Updated benchmark report in \`benchmark/README.md\`"
             else
               echo "- Benchmarks unchanged: \`${{ steps.identity.outputs.file }}\` already exists"
@@ -135,4 +131,3 @@ jobs:
             uv.lock
             benchmark/README.md
             benchmark/data/*.json
-            benchmark/data/plots/*.svg

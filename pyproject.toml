@@ -39,9 +39,11 @@ markers = [
 [dependency-groups]
 # What `benchmark/` imports: the weekly benchmark workflow.
 benchmarks = [
-  "matplotlib>=3.9.2",
+  # Here so the website build (`pages.yml`) can take this group alone.
+  "beartype>=0.19.0",
   "packaging>=24.0",
-  "pandas>=2.2.3",
+  # Only for the plotly.js it ships.
+  "plotly>=7.2.0,<8",
   "tqdm>=4.66.0",
 ]
 test = [
@@ -67,6 +69,11 @@ dev = [
   "rumdl>=0.3.10",
   "ty>=0.0.101",
 ]
+
+[tool.md_dead_link_check]
+# The benchmark website is deployed from main by `pages.yml`, so the link
+# 404s in a PR that changes where it is served.
+exclude_links = ["https://myrtlesoftware.github.io/vollo-model-zoo/"]
 
 [tool.ruff]
 # Markdown code blocks are hand-aligned for reading; leave them be.
