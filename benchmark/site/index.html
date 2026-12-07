@@ -328,7 +328,11 @@
           document.getElementById("latest").textContent = data.latest;
           const configs = [...new Set(Object.values(data.models).flatMap(Object.keys))].sort();
           configSelect.replaceChildren(...configs.map((c) => new Option(c, c)));
-          const [config, latency] = decodeURIComponent(location.hash.slice(1)).split("/");
+          let hash = "";
+          try {
+            hash = decodeURIComponent(location.hash.slice(1));
+          } catch {} // A malformed hash (a stray `%`) opens the defaults.
+          const [config, latency] = hash.split("/");
           configSelect.value = configs.includes(config) ? config : configs.includes("V80") ? "V80" : configs[0];
           if (latency === "contiguous") latencySelect.value = latency;
           configSelect.onchange = latencySelect.onchange = () => render(data);
