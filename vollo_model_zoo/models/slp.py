@@ -65,6 +65,7 @@ def instance(
         meta=dict(
             input=in_features,
             output=out_features,
+            activation="ReLU",
         ),
     )
 

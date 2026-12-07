@@ -218,9 +218,12 @@ def instance(
         allow_unserializable=boards > 1,
         boards=boards,
         meta=dict(
-            d=d_model,
+            d_model=d_model,
+            d_head=d_head,
             expand=expand,
-            fp32=ssm_fp32,
+            n_layers=n_layers,
+            head_partitions=head_partitions,
+            ffn_fp8=ffn_fp8,
             # Only above one, so the other sizes keep their benchmark labels.
             **(dict(boards=boards) if boards > 1 else {}),
         ),

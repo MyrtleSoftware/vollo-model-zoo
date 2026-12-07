@@ -355,6 +355,7 @@ def instance(
         quick_compile=True,
         meta=dict(
             masked=mask,
+            partitions=head_partitions if head_partitions is not None else 0,
             dim=dim,
             window=window_size,
             layers=layers,

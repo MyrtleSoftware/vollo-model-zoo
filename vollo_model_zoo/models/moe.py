@@ -79,7 +79,9 @@ def instance(
         x=input,
         time_axis=1,
         meta=dict(
-            experts=2**log_n_experts,
+            dim=dim,
+            hidden=hidden_dim,
+            n_experts=2**log_n_experts,
         ),
     )
 

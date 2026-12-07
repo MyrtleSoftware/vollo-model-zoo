@@ -285,7 +285,7 @@ def multi_model_entries(
             ),
             meta={
                 "hidden": pred_n_hid,
-                "joint": joint_n_hid,
+                "joint_hidden": joint_n_hid,
             },
         ),
         dict(
@@ -302,7 +302,7 @@ def multi_model_entries(
             ),
             meta={
                 "hidden": enc_n_hid,
-                "joint": joint_n_hid,
+                "joint_hidden": joint_n_hid,
             },
         ),
     ]

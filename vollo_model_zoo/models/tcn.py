@@ -154,6 +154,8 @@ def instance(
         x=input,
         time_axis=2,
         meta=dict(
+            inputs=num_inputs,
+            kernel=kernel_size,
             channels=str(num_channels),
         ),
     )

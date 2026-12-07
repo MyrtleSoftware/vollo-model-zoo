@@ -100,7 +100,7 @@ def instance(
         time_axis=1,
         meta=dict(
             distance=distance,
-            hidden=hidden_size,
+            hidden_size=hidden_size,
             soft=soft,
         ),
     )

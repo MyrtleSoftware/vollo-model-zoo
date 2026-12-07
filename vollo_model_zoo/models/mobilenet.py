@@ -140,7 +140,7 @@ def instance(
         x=input_tensor,
         time_axis=2,
         meta=dict(
-            width=width_mult,
+            width_mult=width_mult,
         ),
     )
 
