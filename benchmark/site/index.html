@@ -290,7 +290,9 @@
 
       function render(data) {
         const config = configSelect.value;
-        location.hash = `${config}/${latencySelect.value}`;
+        // Replace rather than push, so Back leaves the page instead of
+        // stepping through dropdown changes the page wouldn't redraw.
+        history.replaceState(null, "", `#${config}/${latencySelect.value}`);
         plotSummary(data, config);
         const models = Object.keys(data.models).filter((m) => config in data.models[m]);
         toc.replaceChildren(
