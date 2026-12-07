@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vollo Model Zoo Benchmarks</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 1rem 2rem;
+        color: #1f2328;
+      }
+      label {
+        margin-right: 1.5rem;
+      }
+      select {
+        font-size: 1rem;
+        padding: 0.2rem;
+      }
+      .chart {
+        height: 480px;
+      }
+      .note {
+        color: #59636e;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Vollo Model Zoo Benchmarks</h1>
+    <p>
+      Compute latency of each model in the
+      <a href="https://github.com/MyrtleSoftware/vollo-model-zoo">Vollo Model Zoo</a>,
+      over every version benchmarked so far (latest: <span id="latest"></span>). A
+      version is the Vollo SDK and the zoo that measured it.
+    </p>
+    <p class="note">
+      Note: These latencies are from a (near cycle-accurate) software model but
+      without IO (non-negligible for some models)
+    </p>
+    <p>
+      <label>Model <select id="model"></select></label>
+      <label>Config <select id="config"></select></label>
+    </p>
+    <p class="note">
+      Each line is one size, labelled by its parameters. Click a legend entry to
+      hide it, double-click to show it alone.
+    </p>
+    <div id="spaced" class="chart"></div>
+    <div id="contiguous" class="chart"></div>
+
+    <script>
+      const modelSelect = document.getElementById("model");
+      const configSelect = document.getElementById("config");
+
+      function fill(select, options, wanted) {
+        select.replaceChildren(...options.map((o) => new Option(o, o)));
+        if (options.includes(wanted)) select.value = wanted;
+      }
+
+      function plot(data, id, title, key) {
+        const sizes = data.models[modelSelect.value][configSelect.value];
+        // Only the versions this model and config were measured in, in
+        // benchmark order (`site.py` sorts them), not order of appearance.
+        const measured = new Set(sizes.flatMap((s) => s.version));
+        const versions = data.versions.filter((v) => measured.has(v));
+        const traces = sizes.map((s) => ({
+          x: s.version,
+          y: s[key],
+          name: s.meta || "(default)",
+          mode: "lines+markers",
+          hovertemplate: `%{y:.2f} us<br>%{x}<br>${s.param_count.toLocaleString()} params<extra>%{fullData.name}</extra>`,
+        }));
+        Plotly.react(
+          id,
+          traces,
+          {
+            title,
+            xaxis: { type: "category", categoryorder: "array", categoryarray: versions, title: "Version (Vollo SDK + model zoo)" },
+            yaxis: { title: "Latency (us)", rangemode: "tozero" },
+            showlegend: true,
+            legend: { title: { text: "Parameters" } },
+            margin: { b: 140 },
+          },
+          { responsive: true },
+        );
+      }
+
+      function render(data) {
+        location.hash = `${modelSelect.value}/${configSelect.value}`;
+        plot(data, "spaced", "Spaced latency (one inference alone)", "spaced");
+        plot(data, "contiguous", "Contiguous latency (back to back)", "contiguous");
+      }
+
+      fetch("data.json")
+        .then((r) => r.json())
+        .then((data) => {
+          document.getElementById("latest").textContent = data.latest;
+          const [model, config] = decodeURIComponent(location.hash.slice(1)).split("/");
+          const models = Object.keys(data.models);
+          fill(modelSelect, models, model);
+          const configs = () => Object.keys(data.models[modelSelect.value]);
+          fill(configSelect, configs(), config);
+          modelSelect.onchange = () => {
+            fill(configSelect, configs(), configSelect.value);
+            render(data);
+          };
+          configSelect.onchange = () => render(data);
+          render(data);
+        });
+    </script>
+  </body>
+</html>
