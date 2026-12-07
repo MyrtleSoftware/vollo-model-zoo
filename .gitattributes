@@ -4,7 +4,6 @@
 # By the weekly benchmark workflow (see benchmark/).
 benchmark/README.md linguist-generated
 benchmark/data/*.json linguist-generated
-benchmark/data/plots/*.svg linguist-generated
 
 # By uv.
 uv.lock linguist-generated
