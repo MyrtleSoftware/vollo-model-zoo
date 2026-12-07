@@ -131,16 +131,18 @@
       }
 
       // Each model's size closest to 1M parameters at the config's latest
-      // version, as `report.py` chooses for the benchmark README's table.
+      // version, as `report.py` chooses for the benchmark README's table. A
+      // model with no result in that version (removed, or every size failed)
+      // is left out, as the table leaves it out.
       function summaryPoints(data, config) {
         const latestOf = (s) => s.version[s.version.length - 1];
         const rank = new Map(data.versions.map((v, i) => [v, i]));
+        const all = Object.values(data.models).flatMap((c) => c[config] || []);
+        const latest = all.map(latestOf).reduce((a, b) => (rank.get(a) > rank.get(b) ? a : b));
         const points = [];
         for (const [model, configs] of Object.entries(data.models)) {
-          const sizes = configs[config];
-          if (!sizes) continue;
-          const latest = sizes.map(latestOf).reduce((a, b) => (rank.get(a) > rank.get(b) ? a : b));
-          const current = sizes.filter((s) => latestOf(s) === latest);
+          const current = (configs[config] || []).filter((s) => latestOf(s) === latest);
+          if (!current.length) continue;
           const best = current.reduce((a, b) =>
             Math.abs(b.param_count - 1e6) < Math.abs(a.param_count - 1e6) ? b : a,
           );
