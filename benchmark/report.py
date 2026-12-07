@@ -1,11 +1,9 @@
 import argparse
-import os
 import sys
 from itertools import groupby
 from pathlib import Path
 
 from beartype import beartype
-from beartype.typing import Optional
 
 from benchmark.parse import parse_records_from_json
 from benchmark.version import describe_version
@@ -32,22 +30,19 @@ def main() -> int:
         help=f"Markdown output file for summary table (default: {mk_default_output})",
     )
 
-    parser.add_argument(
-        "--plots",
-        type=Path,
-        nargs="+",
-        help="Optional plot image files to include in the report",
-    )
-
     args = parser.parse_args()
 
-    return _generate_report(args.input, args.output, args.plots)
+    return _generate_report(args.input, args.output)
+
+
+# Built from `benchmark/data/` and deployed by `pages.yml`.
+WEBSITE = "https://myrtlesoftware.github.io/vollo-model-zoo/"
 
 
 @beartype
-def _generate_report(input: Path, output: Path, plots: Optional[list[Path]]) -> int:
+def _generate_report(input: Path, output: Path) -> int:
     """
-    Generate performance plots from benchmark JSON files.
+    Generate a markdown report of one benchmark JSON file.
     """
     records = parse_records_from_json(input)
 
@@ -78,6 +73,11 @@ def _generate_report(input: Path, output: Path, plots: Optional[list[Path]]) -> 
             "Note: These latencies are from a (near cycle-accurate) software "
             "model but without IO (non-negligible for some models)"
         )
+        write("")
+        write(
+            f"Every size of every model, over every version benchmarked, is "
+            f"plotted on the [benchmark website]({WEBSITE})."
+        )
 
         for config, config_group in groupby(records, key=lambda x: x["config"]):
             write("")
@@ -95,25 +95,6 @@ def _generate_report(input: Path, output: Path, plots: Optional[list[Path]]) -> 
                 mt = chosen["meta"]
 
                 print(f"| {model} | {l1:.2f} | {l2:.2f} | {mt} |", file=f)
-
-        if not plots:
-            return 0
-
-        write("")
-        write("## Performance over time")
-        write("")
-        write("Click to expand each plot:")
-
-        for plot in plots:
-            write("")
-            write("<details>")
-            write(f"<summary>{plot.stem}</summary>")
-            write("")
-            # Linked relative to the report, wherever it was run from.
-            link = os.path.relpath(plot, output.parent)
-            write(f"![{plot.stem}]({link})")
-            write("")
-            write("</details>")
 
     return 0
 

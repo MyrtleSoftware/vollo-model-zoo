@@ -29,7 +29,7 @@ def test_benchmarks_predating_the_zoo_version():
 @beartype
 def test_versions_sort_chronologically():
     """
-    `benchmark/plot.py` orders its x axis with `packaging.version.parse`, so a benchmark
+    `benchmark/site.py` orders its x axis with `packaging.version.parse`, so a benchmark
     version has to be a PEP 440 version whose ordering is the order the runs
     happened in: SDK first, then zoo, numerically (0.10.0 after 0.2.0).
     """
