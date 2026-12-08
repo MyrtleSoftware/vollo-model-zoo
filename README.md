@@ -887,9 +887,15 @@ hence the `--group benchmarks`:
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
-- To run the zoo on a Vollo card, `source $VOLLO_SDK/setup.sh` and run
-  `scripts/fpga-benchmark.sh`. The SDK is the only input; the card's
-  configuration is detected (see `AGENTS.md`).
+- To run the zoo on a Vollo card, `source $VOLLO_SDK/setup.sh`, then:
+
+  ```fish
+  uv run zoo mlp --fpga                                           # like `zoo mlp`, with the card's latencies
+  uv run --group benchmarks python -m benchmark.benchmark --fpga  # every model on the card
+  ```
+
+  Both run with the SDK's compiler, and detect the card's config (see
+  `AGENTS.md`).
 
 - To generate a markdown report from a benchmark JSON file run:
 

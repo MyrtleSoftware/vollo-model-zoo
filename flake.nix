@@ -20,6 +20,7 @@
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           pkgs.git # pre-commit fetches its codespell hook with it
+          pkgs.gnumake # `zoo --fpga` builds the SDK's vollo-example with it (and the host's cc)
           pkgs.ninja # torch.utils.cpp_extension builds extension with it
           pkgs.uv
         ];

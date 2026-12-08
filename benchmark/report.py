@@ -4,6 +4,7 @@ from itertools import groupby
 from pathlib import Path
 
 from beartype import beartype
+from beartype.typing import Optional
 
 from benchmark.parse import FPGA_SUFFIX, parse_records_from_json
 from benchmark.version import describe_version

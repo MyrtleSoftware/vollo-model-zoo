@@ -2,6 +2,7 @@ import argparse
 import json
 import shutil
 import sys
+from collections.abc import Iterable
 
 from beartype import beartype
 from tabulate import tabulate
@@ -10,7 +11,6 @@ from vollo_model_zoo import catalog, vm
 from vollo_model_zoo.vm import (
     CONFIGS,
     DEFAULT_CONFIG,
-    Ok,
     get_results,
     to_dict,
 )
@@ -51,7 +51,8 @@ def main() -> int:
         type=str,
         choices=list(CONFIGS.keys()),
         default=None,
-        help=f"Hardware configuration (FPGA) to simulate (default: {DEFAULT_CONFIG})",
+        help=f"Hardware configuration (FPGA) to simulate (default: {DEFAULT_CONFIG};"
+        " with --fpga, the card's, detected from it)",
     )
 
     output = parser.add_mutually_exclusive_group()
@@ -75,13 +76,28 @@ def main() -> int:
         help="Allow running experimental models, and sweep experimental sizes",
     )
 
+    parser.add_argument(
+        "--fpga",
+        action="store_true",
+        help="Run on a Vollo card instead of the VM, with the compiler of the "
+        "sourced SDK ($VOLLO_SDK)",
+    )
+
+    # Imported here, as `fpga` imports this module.
+    from vollo_model_zoo import fpga
+
+    fpga.add_card_arguments(parser, config=False)
+
     args = parser.parse_args()
-    config = args.config if args.config is not None else DEFAULT_CONFIG
 
     if not check_experimental(args.model, args.experimental):
         return 1
     vm.sweep_experimental = args.experimental
 
+    if args.fpga:
+        rerun = ["vollo_model_zoo.zoo", *sys.argv[1:]]
+        return fpga.run_model(args.model, args, args.json, args.markdown, rerun)
+    config = args.config if args.config is not None else DEFAULT_CONFIG
     return run_model(args.model, config, args.json, args.markdown)
 
 
@@ -113,7 +129,26 @@ def run_model(model: str, config: str, use_json: bool, markdown: bool = False) -
         print(json.dumps({model: [to_dict(r) for r in results]}))
         return 0
 
-    print(f"VM results for model '{model}' with {config} config:\n")
+    print_table(
+        (to_dict(r) for r in results),
+        title=f"VM results for model '{model}' with {config} config:",
+        latency="compute latency (us)",
+        note="Note: These latencies are from a (near cycle-accurate) software model but without IO (non-negligible for some models)",
+        markdown=markdown,
+    )
+    return 0
+
+
+@beartype
+def print_table(
+    entries: Iterable[dict], *, title: str, latency: str, note: str, markdown: bool
+) -> None:
+    """
+    The table of a model's `Ok` entries (as `to_dict` writes them), one row per
+    size, drawn as they come; other entries are left out. A null latency (a card
+    run that failed) is a blank cell.
+    """
+    print(f"{title}\n")
 
     tablefmt = "pipe" if markdown else "simple"
 
@@ -130,16 +165,18 @@ def run_model(model: str, config: str, use_json: bool, markdown: bool = False) -
 
     rows = []
     table = tabulate(rows, headers="keys", tablefmt=tablefmt, floatfmt=".2f")
-    for r in results:
-        if not isinstance(r, Ok):
+    for entry in entries:
+        if "Ok" not in entry:
             continue
-        meta = {k: v for k, v in (r.meta or {}).items() if not k.startswith("_")}
+        ok = entry["Ok"]
+        meta = {k: v for k, v in (ok["meta"] or {}).items() if not k.startswith("_")}
+        spaced, contiguous = ok["latency_spaced"], ok["latency_contiguous"]
         rows.append(
             {
-                "params (M)": r.param_count / 1e6,
-                "compute cycles": r.cycle_count,
-                "compute latency (us)": r.latency_spaced.microseconds,
-                "contiguous latency (us)": r.latency_contiguous.microseconds,
+                "params (M)": ok["param_count"] / 1e6,
+                "compute cycles": ok["cycle_count"],
+                latency: spaced and spaced["microseconds"],
+                "contiguous latency (us)": contiguous and contiguous["microseconds"],
                 **meta,
             }
         )
@@ -163,15 +200,11 @@ def run_model(model: str, config: str, use_json: bool, markdown: bool = False) -
             sys.stdout.write(f"\x1b[{drawn}F\x1b[J")
         print(table)
 
-    print(
-        "\nNote: These latencies are from a (near cycle-accurate) software model but without IO (non-negligible for some models)"
-    )
+    print(f"\n{note}")
 
     print(
         "\nTip: use --markdown for a markdown table, or -j/--json for machine-readable output."
     )
-
-    return 0
 
 
 if __name__ == "__main__":

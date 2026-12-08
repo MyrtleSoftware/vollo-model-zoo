@@ -296,11 +296,15 @@ def compile_instance(zoo: dict, config: vc.Config) -> vc.Program:
 
     `zoo`'s arguments are those of `vollo_info` / `vollo_multi_model_info`
     (`test_catalog.py`), which `_vollo_compile` / `_compile_entries` all take
-    but `meta` and `boards`, handled here (`test_fpga.py`).
+    but `meta` and `boards`, handled here (`test_fpga.py`). A config too small
+    for the model's activation functions is an `AllocationError`, as there.
     """
     if "entries" in zoo:
         arguments = {**zoo, "entries": _entries(zoo["entries"])}
-        return _compile_entries(**arguments, config=config)
+        try:
+            return _compile_entries(**arguments, config=config)
+        except RuntimeError as e:
+            raise _too_small(e) from e
 
     arguments = dict(zoo)
     # `config` is one board's; compiling a multi-board size for it would
@@ -310,7 +314,10 @@ def compile_instance(zoo: dict, config: vc.Config) -> vc.Program:
         raise ZooArgumentError(f"Can't compile for {boards} boards")
     # Only reported, not compiled.
     arguments.pop("meta", None)
-    return _vollo_compile(**arguments, config=config)
+    try:
+        return _vollo_compile(**arguments, config=config)
+    except RuntimeError as e:
+        raise _too_small(e) from e
 
 
 @beartype

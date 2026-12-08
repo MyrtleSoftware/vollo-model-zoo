@@ -1,48 +1,49 @@
 """
-The hardware path of the zoo, driven by `scripts/fpga-benchmark.sh` as
-`python -m vollo_model_zoo.fpga <command>`:
+The zoo on a Vollo card: `zoo <model> --fpga` prints `zoo`'s table with the
+card's latencies, `benchmark --fpga` writes every model's results as JSON in the
+shape of `benchmark/data/*.json`, under `<config>-FPGA`.
 
-- `compile` compiles every size to a `.vollo` program for a hw config read
-  from a card, using the public compiler API.
-- `collect` turns the compile outputs and the `vollo-example` runs into a
-  results JSON in the shape of `benchmarks/*.json`, under the zoo config's
-  name suffixed with `FPGA_SUFFIX`.
-- `config` prints the zoo config a card's hw config is.
-
-Files in the programs directory, per size `<model>-<size>`:
-    .vollo + .num-models + .meta.json   compiled
-    .error.json                         didn't compile, as its results entry
-and `sizes.txt` lists `<model> <size>` lines. Files in the runs directory, per
-model index `<model>-<size>.<index>`: `.contiguous.json`, `.spaced.json` (the
-`vollo-example --json` output), `.contiguous.run-error` / `.spaced.run-error`
-(a run of that kind failed) or `.skipped` (not run after an earlier run timed
-out; a message each).
-An index with one run failed is still `Ok`: that run's latency is null and its
-side of `hardware` is `{"RunError": msg}`. Only both failing is a `RunError`.
-Sizes excluded by --skip are left out entirely.
-
-Latencies here are measured on the card, so they include host<->accelerator IO.
+Needs a sourced SDK (`$VOLLO_SDK`): the command re-runs itself with the SDK's
+compiler (`use_sdk_compiler`). Each size is compiled for the card's hw config,
+saved, and run by the SDK's `vollo-example` twice: back to back (contiguous)
+and spaced. Card latencies include host<->accelerator IO, unlike the VM's.
 """
 
 import argparse
 import copy
+import importlib.metadata
 import json
 import math
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
+from dataclasses import dataclass
 from pathlib import Path
 
 import vollo_compiler as vc
 from beartype import beartype
-from beartype.typing import Optional, Sequence
+from beartype.typing import Generator, Optional, Sequence, TypeIs, cast
 
-from vollo_model_zoo import catalog, vm
-from vollo_model_zoo.parse import FPGA_SUFFIX
-from vollo_model_zoo.version import benchmark_version
+from vollo_model_zoo import catalog, vm, zoo
+
+# Appended to the zoo config's name in card results (`V80-FPGA`). The same as
+# `benchmark/parse.py`'s, which reads them; that can't import this, as the
+# benchmark website is built without the zoo installed.
+FPGA_SUFFIX = "-FPGA"
 
 # Fields a card may report differently from the zoo: ignored when matching
 # hardware, then used in order to tell twin configs apart.
 _TIE_BREAKS = ("name", "clock_mhz")
+
+# Exit code of a setup error (no card, no SDK, a bad argument).
+SETUP_ERROR = 64
+
+
+class SetupError(Exception):
+    pass
 
 
 @beartype
@@ -83,149 +84,220 @@ def detect_config(hw_config: vc.Config) -> str:
     return matches[0]
 
 
-@beartype
-def _skipped(skips: Sequence[str], model: str, size: str) -> bool:
-    return any(skip in (model, f"{model}-{size}") for skip in skips)
+# The SDK
 
 
 @beartype
-def _compile_size(
-    model: str, size: str, config: str, hw_config: vc.Config, out: Path
-) -> None:
-    name = f"{model}-{size}"
-    # Outside the `try`: building a size compiles nothing, so whatever it
-    # raises is a zoo bug, not a compile result, and propagates as on the VM
-    # path. Built for the card's hw config rather than the zoo's `config`, as
-    # an `instance` may shape the model by it (e.g. `config.num_cores`).
-    zoo = catalog.build(model, size, hw_config)
+def _sdk() -> Path:
+    if not os.environ.get("VOLLO_SDK"):
+        raise SetupError("VOLLO_SDK is not set; run 'source setup.sh' from the SDK")
+    return Path(os.environ["VOLLO_SDK"])
+
+
+@beartype
+def _sdk_version() -> str:
+    wheels = list((_sdk() / "python").glob("vollo_compiler-*.whl"))
+    if len(wheels) != 1:
+        raise SetupError(
+            f"expected one vollo_compiler wheel in {_sdk() / 'python'}, "
+            f"found {len(wheels)}"
+        )
+    return wheels[0].name.split("-")[1]
+
+
+# Set on re-running a command with the SDK's compiler, so it can't loop.
+_RERUN = "VOLLO_MODEL_ZOO_SDK_RERUN"
+
+
+@beartype
+def use_sdk_compiler(rerun: Sequence[str]) -> None:
+    """
+    Returns if the compiler is `$VOLLO_SDK`'s, else replaces this process with
+    `python -m <rerun>` under `uv run --with` the SDK's wheels: the project's
+    venv keeps the locked ones. The zoo's own requirements go along, so uv
+    refuses an SDK below their floors.
+    """
+    version = _sdk_version()
+    installed = importlib.metadata.version("vollo-compiler")
+    if installed == version:
+        return
+    if os.environ.get(_RERUN):
+        raise SetupError(f"ran with vollo-compiler {version}, but got {installed}")
+    uv = os.environ.get("UV") or shutil.which("uv")
+    if uv is None:
+        raise SetupError("running with the SDK's compiler needs uv on PATH")
+
+    floors = [
+        requirement
+        for requirement in importlib.metadata.requires("vollo-model-zoo") or []
+        if requirement.startswith(("vollo-compiler", "vollo-torch"))
+    ]
+    pins = [f"vollo-compiler=={version}", f"vollo-torch=={version}", *floors]
+    print(f"Re-running with the SDK's vollo-compiler {version}", file=sys.stderr)
+    os.environ[_RERUN] = "1"
+    os.execv(
+        uv,
+        [
+            uv,
+            "run",
+            *("--find-links", str(_sdk() / "python")),
+            *(arg for pin in pins for arg in ("--with", pin)),
+            *("python", "-m", *rerun),
+        ],
+    )
+
+
+@beartype
+def read_hw_config(device: str) -> vc.Config:
+    """
+    The hw config of the card `device` (a BDF or an index), by `vollo-tool`.
+    """
+    tool = _sdk() / "bin" / "vollo-tool"
     try:
-        program = vm.compile_instance(zoo, hw_config)
-        info = [
-            dict(param_count=ok.param_count, cycle_count=ok.cycle_count, meta=ok.meta)
-            for ok in vm.program_results(zoo, program, config)
+        run = subprocess.run(
+            [str(tool), "read-hw-config", device],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        hw_config = json.loads(run.stdout)[0]["hw_config"]
+    except (OSError, subprocess.CalledProcessError, ValueError, LookupError) as e:
+        raise SetupError(f"can't read the hw config of device {device}: {e}") from e
+    # `Config` loads only from a file.
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+        json.dump(hw_config, f)
+        f.flush()
+        return vc.Config.load(f.name)
+
+
+@beartype
+def build_example() -> Path:
+    """
+    The SDK's `vollo-example`, built once per SDK version in the user's cache.
+    """
+    source = _sdk() / "example"
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    version = importlib.metadata.version("vollo-compiler")
+    build = cache / "vollo-model-zoo" / "example" / version
+    example = build / "vollo-example"
+    if example.exists():
+        return example
+
+    build.mkdir(parents=True, exist_ok=True)
+    try:
+        for file in [*source.glob("*.h"), *source.glob("*.c"), source / "Makefile"]:
+            shutil.copy(file, build)
+        subprocess.run(["make", "vollo-example"], cwd=build, check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise SetupError(f"building vollo-example in {build} failed: {e}") from e
+    return example
+
+
+# Running
+
+
+# What an entry reads of `vollo-example --json`; each must be a number > 0.
+_RUN_KEYS = [("metrics", "latency_us", "mean"), ("metrics", "latency_us", "p99")]
+_MISSING = object()
+
+
+@beartype
+def _is_number(value: object) -> TypeIs[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+@beartype
+def _get(output: object, path: tuple[str, ...]) -> object:
+    for key in path:
+        if not isinstance(output, dict) or key not in output:
+            return _MISSING
+        output = output[key]
+    return output
+
+
+@beartype
+def _checked(output: object) -> dict:
+    """
+    A run's output, or its `RunError` if a number an entry reads is missing,
+    not finite or not positive.
+    """
+    values = {".".join(path): _get(output, path) for path in _RUN_KEYS}
+    numbers = {key: value for key, value in values.items() if _is_number(value)}
+    missing = [key for key in values if key not in numbers]
+    if missing:
+        return {"RunError": f"vollo-example output lacks {', '.join(missing)}"}
+    bad = [
+        f"{key} = {value}"
+        for key, value in numbers.items()
+        if not (math.isfinite(value) and value > 0)
+    ]
+    if bad:
+        return {"RunError": f"vollo-example output has {', '.join(bad)}"}
+    return cast(dict, output)  # a dict, as `_get` found the keys in it
+
+
+@beartype
+@dataclass
+class Card:
+    """
+    Runs programs on one card with `vollo-example`. Once a run times out, the
+    card is assumed stuck: `timed_out` is set and nothing else is run.
+    """
+
+    example: Path
+    device: str
+    num_inferences: int = 100_000
+    spacing_ns: int = 20_000
+    timeout_s: float = 600.0
+    timed_out: bool = False
+
+    def run(self, program: Path, index: int, kind: str) -> dict:
+        """
+        One run of model `index` of `program`: its output, or `{"RunError": msg}`.
+        """
+        spacing = ["--inference-spacing-ns", str(self.spacing_ns)]
+        command = [
+            str(self.example),
+            *("--device", self.device),
+            *("--model-index", str(index)),
+            f"--num-inferences={self.num_inferences}",
+            "--raw-buffer-api",
+            *(spacing if kind == "spaced" else []),
+            *("--json", str(program)),
         ]
-        (out / f"{name}.num-models").write_text(f"{program.num_models()}\n")
-        (out / f"{name}.meta.json").write_text(json.dumps(info))
-        # Last: scripts/fpga-benchmark.sh runs every size with a `.vollo`, so
-        # it is only there once everything else about the size is.
-        program.save(str(out / f"{name}.vollo"))
-    except (vm.ZooArgumentError, MemoryError):
-        # A size the zoo can't compile, or the machine running out of memory:
-        # neither is the SDK's doing, so neither passes for a compile result.
-        _unsave(out, name)
-        raise
-    except (vc.AllocationError, vc.SaveError, ValueError) as e:
-        # The failures `vollo_info` returns as values, recorded as the VM
-        # benchmarks record them. A ValueError from saving the program is
-        # recorded the same way, where the VM path would let it propagate.
-        print(f"{name}: {type(e).__name__}: {e}")
-        _unsave(out, name)
-        (out / f"{name}.error.json").write_text(json.dumps(vm.to_dict(e)))
-    except Exception as e:  # noqa: BLE001 -- one size mustn't sink the run
-        # Any other exception compiling or saving the size: that size's
-        # CompileError, so the rest still compile.
-        print(f"{name}: compile error")
-        print(traceback.format_exc())
-        _unsave(out, name)
-        message = "".join(traceback.format_exception_only(e)).strip()
-        (out / f"{name}.error.json").write_text(json.dumps({"CompileError": message}))
+        print(f"Running {program.stem} model {index} ({kind})", file=sys.stderr)
+        try:
+            run = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_s,
+            )
+        except subprocess.TimeoutExpired:
+            self.timed_out = True
+            return {"RunError": f"timed out after {self.timeout_s:g}s"}
+        if run.returncode != 0:
+            return {"RunError": f"vollo-example exited with {run.returncode}"}
+        try:
+            return _checked(json.loads(run.stdout))
+        except ValueError:
+            return {"RunError": "vollo-example did not print valid JSON"}
 
 
 @beartype
-def _unsave(out: Path, name: str) -> None:
-    """
-    Removes whatever of a size that failed was written, a part-saved `.vollo`
-    included: a size with an error is never run, and its error is all
-    `collect` reads.
-    """
-    for suffix in (".vollo", ".num-models", ".meta.json"):
-        (out / f"{name}{suffix}").unlink(missing_ok=True)
+def _measured(run: dict) -> bool:
+    return "RunError" not in run
 
 
 @beartype
-def compile_main(argv: Optional[Sequence[str]] = None) -> int:
+def _stats(run: dict) -> dict:
     """
-    The `compile` command.
+    A run's latency stats, as floats (a C program may print 3.0 as `3`), or
+    its error.
     """
-    parser = argparse.ArgumentParser(
-        prog=f"{_PROG} compile", description="Compile the zoo for a hw config"
-    )
-    parser.add_argument("--config", required=True, help="the zoo's config name")
-    parser.add_argument("--hw-config", required=True, help="hw config JSON")
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument(
-        "--skip", action="append", default=[], help="<model> or <model>-<size>"
-    )
-    args = parser.parse_args(argv)
-    if args.config not in vm.CONFIGS:
-        parser.error(f"unknown --config {args.config}, one of {list(vm.CONFIGS)}")
-
-    listing = catalog.listing()
-    # A typo must not silently run a size the caller meant to exclude.
-    known = {
-        name
-        for model, entry in listing.items()
-        for name in (model, *(f"{model}-{size['name']}" for size in entry["sizes"]))
-    }
-    unknown = [skip for skip in args.skip if skip not in known]
-    if unknown:
-        parser.error(f"--skip names no model or size: {', '.join(unknown)}")
-
-    hw_config = vc.Config.load(args.hw_config)
-    # Not an error: a card's hw config may differ from the zoo's config.
-    if not _same_hardware(hw_config, args.config):
-        print(f"note: the hw config isn't the zoo's {args.config}")
-
-    args.out.mkdir(parents=True, exist_ok=True)
-    sizes = []
-
-    for model, entry in listing.items():
-        named = catalog.named_sizes(model)
-        for size in entry["sizes"]:
-            name = size["name"]
-            # The sizes the benchmarks sweep, of every model (experimental ones
-            # included), but checked against the card's hw config, which may
-            # lack a feature the zoo's config has.
-            if not vm.in_sweep(named[name], hw_config) or _skipped(
-                args.skip, model, name
-            ):
-                continue
-            sizes.append(f"{model} {name}")
-            print(f"Compiling {model}-{name}")
-            _compile_size(model, name, args.config, hw_config, args.out)
-
-    (args.out / "sizes.txt").write_text("".join(f"{s}\n" for s in sizes))
-
-    return 0
-
-
-@beartype
-def config_main(argv: Optional[Sequence[str]] = None) -> int:
-    """
-    The `config` command: prints the zoo config of a card.
-    """
-    parser = argparse.ArgumentParser(
-        prog=f"{_PROG} config", description="Print the zoo config of a card"
-    )
-    parser.add_argument("--hw-config", required=True, help="hw config JSON")
-    args = parser.parse_args(argv)
-
-    try:
-        print(detect_config(vc.Config.load(args.hw_config)))
-    except ValueError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-    return 0
-
-
-def _read_json(path: Path):
-    return json.loads(path.read_text())
-
-
-@beartype
-def _run_stats(run: dict) -> dict:
-    # As floats: a C program may print a whole number as `3`, which `parse`'s
-    # `float` annotations would reject.
+    if not _measured(run):
+        return run
     latency = run["metrics"]["latency_us"]
     median = latency.get("median")
     return {
@@ -235,166 +307,261 @@ def _run_stats(run: dict) -> dict:
     }
 
 
-# What `_entry` reads of a run's `vollo-example --json` output. Every one must
-# be a finite number > 0. scripts/fpga-benchmark.sh's `bench` checks the same keys.
-_RUN_KEYS = [("metrics", "latency_us", "mean"), ("metrics", "latency_us", "p99")]
+@beartype
+def _latency(run: dict) -> Optional[dict]:
+    return {"microseconds": _stats(run)["mean"]} if _measured(run) else None
+
+
+_TIMED_OUT = {"Skipped": "not run after an earlier run timed out"}
 
 
 @beartype
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-_MISSING = object()
-
-
-@beartype
-def _get(run: object, path: tuple[str, ...]) -> object:
-    for key in path:
-        if not isinstance(run, dict) or key not in run:
-            return _MISSING
-        run = run[key]
-    return run
-
-
-@beartype
-def _run_result(runs: Path, run: str, kind: str) -> dict:
+def _entry(ok: vm.Ok, name: str, index: int, card: Card, program: Path) -> dict:
     """
-    The `vollo-example --json` output of one run, or `{"RunError": msg}` if it
-    failed, or its output lacks a number `_entry` reads, or has one that isn't
-    finite and positive: one odd output is that run's error, rather than
-    failing the collection of every run.
+    Model `index` of a compiled size: its `Ok`, with the card's latencies (null
+    for a run that failed) and both runs' stats under `hardware`, or the
+    contiguous run's `RunError` if both failed.
     """
-    error = runs / f"{run}.{kind}.run-error"
-    if error.exists():
-        return {"RunError": error.read_text().strip()}
-    try:
-        result = _read_json(runs / f"{run}.{kind}.json")
-    except (OSError, ValueError):
-        return {"RunError": "no run result"}
-    values = {".".join(path): _get(result, path) for path in _RUN_KEYS}
-    missing = [key for key, value in values.items() if not _is_number(value)]
-    if missing:
-        return {"RunError": f"vollo-example output lacks {', '.join(missing)}"}
-    bad = [
-        f"{key} = {value}"
-        for key, value in values.items()
-        if not (math.isfinite(value) and value > 0)
-    ]
-    if bad:
-        return {"RunError": f"vollo-example output has {', '.join(bad)}"}
-    return result
-
-
-@beartype
-def _measured(result: dict) -> bool:
-    return "RunError" not in result
-
-
-@beartype
-def _entry(name: str, index: int, info: dict, runs: Path, config: str) -> dict:
-    run = f"{name}.{index}"
-    if (runs / f"{run}.skipped").exists():
-        return {"Skipped": (runs / f"{run}.skipped").read_text().strip()}
-
-    contiguous = _run_result(runs, run, "contiguous")
-    spaced = _run_result(runs, run, "spaced")
+    if card.timed_out:
+        return _TIMED_OUT
+    contiguous = card.run(program, index, "contiguous")
+    if card.timed_out:
+        spaced = {"RunError": "not run after the contiguous run timed out"}
+    else:
+        spaced = card.run(program, index, "spaced")
     if not _measured(contiguous) and not _measured(spaced):
         return contiguous
 
-    def stats(result: dict) -> dict:
-        return _run_stats(result) if _measured(result) else result
-
-    # The latency of a run that failed is null; its error is in `hardware`.
-    return {
-        "Ok": dict(
-            config=config,
-            param_count=info["param_count"],
-            cycle_count=info["cycle_count"],
-            latency_spaced=(
-                {"microseconds": float(spaced["metrics"]["latency_us"]["mean"])}
-                if _measured(spaced)
-                else None
-            ),
-            # The unspaced run's mean latency, as the VM's `spaced=False` is:
-            # one job at a time, so not 1 / its throughput.
-            latency_contiguous=(
-                {"microseconds": float(contiguous["metrics"]["latency_us"]["mean"])}
-                if _measured(contiguous)
-                else None
-            ),
-            meta=info["meta"],
-            hardware=dict(
-                name=name,
-                model_index=index,
-                contiguous=stats(contiguous),
-                spaced=stats(spaced),
-            ),
-        )
-    }
-
-
-@beartype
-def collect(programs: Path, runs: Path, config: str, version: str) -> dict:
-    """
-    The results JSON: `{version: {model: {config + FPGA_SUFFIX: [entry, ...]}}}`.
-    """
-    config += FPGA_SUFFIX
-    results: dict = {}
-
-    for line in (programs / "sizes.txt").read_text().splitlines():
-        model, size = line.split()
-        name = f"{model}-{size}"
-        entries = results.setdefault(model, {config: []})[config]
-
-        if (programs / f"{name}.error.json").exists():
-            entries.append(_read_json(programs / f"{name}.error.json"))
-        else:
-            infos = _read_json(programs / f"{name}.meta.json")
-            for index, info in enumerate(infos):
-                entries.append(_entry(name, index, info, runs, config))
-
-    return {version: results}
-
-
-@beartype
-def collect_main(argv: Optional[Sequence[str]] = None) -> int:
-    """
-    The `collect` command.
-    """
-    parser = argparse.ArgumentParser(
-        prog=f"{_PROG} collect", description="Assemble the hardware results JSON"
+    entry = vm.to_dict(ok)
+    entry["Ok"].update(
+        # The spaced run's mean is the latency of one inference at a time, as
+        # the VM's `spaced=True`; the contiguous one's, back to back.
+        latency_spaced=_latency(spaced),
+        latency_contiguous=_latency(contiguous),
+        hardware=dict(
+            name=name,
+            model_index=index,
+            contiguous=_stats(contiguous),
+            spaced=_stats(spaced),
+        ),
     )
-    parser.add_argument("--config", required=True, help="the zoo's config name")
-    parser.add_argument("--programs", required=True, type=Path)
-    parser.add_argument("--runs", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
-    args = parser.parse_args(argv)
+    return entry
 
-    data = collect(args.programs, args.runs, args.config, benchmark_version())
-    args.out.write_text(json.dumps(data, indent=2))
 
+@beartype
+def _size_results(
+    model: str, size: str, config: str, hw_config: vc.Config, card: Card, dir: Path
+) -> list[dict]:
+    name = f"{model}-{size}"
+    # Outside the `try`: building a size is zoo code, so what it raises is a
+    # zoo bug, as on the VM path. Built for the card's hw config, which an
+    # `instance` may read (e.g. `config.num_cores`).
+    built = catalog.build(model, size, hw_config)
+    program_path = dir / f"{name}.vollo"
+    try:
+        program = vm.compile_instance(built, hw_config)
+        oks = vm.program_results(built, program, config + FPGA_SUFFIX)
+        program.save(str(program_path))
+    except (vm.ZooArgumentError, MemoryError):
+        # Not the SDK's doing, so not a compile result.
+        raise
+    except (vc.AllocationError, vc.SaveError, ValueError) as e:
+        # As the VM records them.
+        print(f"{name}: {type(e).__name__}: {e}", file=sys.stderr)
+        return [vm.to_dict(e)]
+    except Exception as e:  # noqa: BLE001 -- one size mustn't sink the run
+        print(f"{name}: compile error\n{traceback.format_exc()}", file=sys.stderr)
+        return [{"CompileError": "".join(traceback.format_exception_only(e)).strip()}]
+
+    try:
+        return [_entry(ok, name, i, card, program_path) for i, ok in enumerate(oks)]
+    finally:
+        program_path.unlink(missing_ok=True)
+
+
+@beartype
+def _skipped(skips: Sequence[str], model: str, size: str) -> bool:
+    return any(skip in (model, f"{model}-{size}") for skip in skips)
+
+
+@beartype
+def get_results(
+    model: str,
+    config: str,
+    hw_config: vc.Config,
+    card: Card,
+    skips: Sequence[str] = (),
+) -> Generator[dict]:
+    """
+    The card's results of each size of `model` swept on `hw_config` (see
+    `vm.in_sweep`) and not in `skips`, as `vm.to_dict` entries plus
+    `RunError`, `CompileError` and `Skipped`.
+    """
+    with tempfile.TemporaryDirectory() as dir:
+        for size, arguments in catalog.named_sizes(model).items():
+            if vm.in_sweep(arguments, hw_config) and not _skipped(skips, model, size):
+                yield from _size_results(
+                    model, size, config, hw_config, card, Path(dir)
+                )
+
+
+# Commands
+
+
+@beartype
+def add_card_arguments(parser: argparse.ArgumentParser, *, config: bool = True) -> None:
+    """
+    The options of `--fpga`; `config=False` for a parser (`zoo`'s) with its
+    own `--config`, read as the card's config.
+    """
+    card = parser.add_argument_group("card (with --fpga)")
+    card.add_argument(
+        "--device",
+        default=os.environ.get("VOLLO_CARD_BDF", "0"),
+        help="card BDF or index (default: $VOLLO_CARD_BDF or 0)",
+    )
+    if config:
+        card.add_argument(
+            "--config",
+            choices=list(vm.CONFIGS),
+            help="zoo config of the card (default: detected from it)",
+        )
+    card.add_argument(
+        "--example",
+        type=Path,
+        help="vollo-example to run (default: built from $VOLLO_SDK/example)",
+    )
+    card.add_argument("--num-inferences", type=int, default=100_000)
+    card.add_argument("--spacing-ns", type=int, default=20_000)
+    card.add_argument("--timeout", type=float, default=600.0, help="per run, seconds")
+
+
+@beartype
+def _setup(args: argparse.Namespace) -> tuple[str, vc.Config, Card]:
+    hw_config = read_hw_config(args.device)
+    if args.config is None:
+        try:
+            config = detect_config(hw_config)
+        except ValueError as e:
+            raise SetupError(str(e)) from e
+    else:
+        config = args.config
+        if not _same_hardware(hw_config, config):
+            print(
+                f"note: the card's hw config isn't the zoo's {config}", file=sys.stderr
+            )
+    card = Card(
+        example=args.example or build_example(),
+        device=args.device,
+        num_inferences=args.num_inferences,
+        spacing_ns=args.spacing_ns,
+        timeout_s=args.timeout,
+    )
+    return config, hw_config, card
+
+
+@beartype
+def run_model(
+    model: str,
+    args: argparse.Namespace,
+    use_json: bool,
+    markdown: bool,
+    rerun: Sequence[str],
+) -> int:
+    """
+    `zoo <model> --fpga`: `zoo`'s output, with the card's latencies. `args`
+    has `add_card_arguments`' options and `zoo`'s `--config`; `rerun` is this
+    command as `python -m` arguments (see `use_sdk_compiler`).
+    """
+    try:
+        use_sdk_compiler(rerun)
+        config, hw_config, card = _setup(args)
+    except SetupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return SETUP_ERROR
+    results = list(get_results(model, config, hw_config, card))
+
+    if use_json:
+        print(json.dumps({model: results}))
+        return 0
+    zoo.print_table(
+        results,
+        title=f"Card results for model '{model}' on {config}{FPGA_SUFFIX}:",
+        latency="latency (us)",
+        note="Note: These latencies are measured on a card, so they include "
+        "host<->accelerator IO",
+        markdown=markdown,
+    )
     return 0
 
 
-_PROG = "python -m vollo_model_zoo.fpga"
-
-_COMMANDS = {"compile": compile_main, "collect": collect_main, "config": config_main}
+@beartype
+def _has_run_error(entry: dict) -> bool:
+    if "RunError" in entry:
+        return True
+    hardware = entry.get("Ok", {}).get("hardware", {})
+    return any(not _measured(run) for run in hardware.values() if isinstance(run, dict))
 
 
 @beartype
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """
-    `python -m vollo_model_zoo.fpga <command> [args]`, one of `_COMMANDS`.
-    """
-    parser = argparse.ArgumentParser(
-        prog=_PROG, description="The hardware path of scripts/fpga-benchmark.sh"
-    )
-    parser.add_argument("command", choices=list(_COMMANDS))
-    parser.add_argument("args", nargs=argparse.REMAINDER)
-    args = parser.parse_args(argv)
-    return _COMMANDS[args.command](args.args)
+def _ran(entry: dict) -> bool:
+    return any(key in entry for key in ("Ok", "RunError", "Skipped"))
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+@beartype
+def unknown_skips(skips: Sequence[str]) -> list[str]:
+    """
+    The `--skip`s naming no model or size: a typo must not run what the caller
+    meant to exclude.
+    """
+    known = {
+        name
+        for model in catalog.models()
+        for name in (model, *(f"{model}-{size}" for size in catalog.named_sizes(model)))
+    }
+    return [skip for skip in skips if skip not in known]
+
+
+@beartype
+def run_benchmark(args: argparse.Namespace, version: str, rerun: Sequence[str]) -> int:
+    """
+    `benchmark --fpga`: every model on a card, at every size but the
+    experimental ones. `args` has `add_card_arguments`' options, `--skip` and
+    `--json_output` (None for the default); `rerun` as `run_model`'s. Exit
+    codes: 0 no run failed, 1 a run failed (a `RunError` in the JSON), 2
+    nothing compiled, 64 setup error.
+    """
+    try:
+        use_sdk_compiler(rerun)
+        config, hw_config, card = _setup(args)
+    except SetupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return SETUP_ERROR
+    out = args.json_output or Path(f"vollo_{version}_{config}{FPGA_SUFFIX}.json")
+    if out.exists():
+        print(f"error: JSON output file '{out}' already exists", file=sys.stderr)
+        return SETUP_ERROR
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    results = {}
+    for model in catalog.models():
+        entries = list(get_results(model, config, hw_config, card, args.skip))
+        if entries:
+            results[model] = {config + FPGA_SUFFIX: entries}
+
+    out.write_text(json.dumps({version: results}, indent=2))
+    hw_out = out.with_name(out.stem + ".hw_config.json")
+    hw_config.save(str(hw_out))
+    print(f"Results written to {out}, the card's hw config to {hw_out}")
+
+    entries = [
+        entry for model in results.values() for entry in model[config + FPGA_SUFFIX]
+    ]
+    failed = [entry for entry in entries if _has_run_error(entry)]
+    if failed:
+        print(f"{len(failed)} entries with a RunError in {out}")
+        return 1
+    if not any(_ran(entry) for entry in entries):
+        print("No size compiled for this card: nothing was tested")
+        return 2
+    return 0

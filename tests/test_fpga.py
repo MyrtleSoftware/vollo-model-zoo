@@ -1,75 +1,96 @@
 """
-Tests of the hardware path (`vollo_model_zoo/fpga.py`) without a card: config
-detection, compiling to programs, and assembling the results JSON.
+Tests of `vollo_model_zoo/fpga.py` without a card: config detection, running
+fake `vollo-example`s, and the results `zoo --fpga` / `benchmark --fpga` report.
 
-The `vollo-example --json` output the collector reads is faked here in the shape
-`fpga.py` assumes: `metrics.latency_us.{mean,median,p99}`.
+A fake run's output has the shape `fpga.py` reads of `vollo-example --json`:
+`metrics.latency_us.{mean,median,p99}`.
 """
 
+import importlib.metadata
 import inspect
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
 import vollo_compiler as vc
 
-from vollo_model_zoo import catalog, fpga, vm
-from vollo_model_zoo.parse import parse_records_from_json
-from vollo_model_zoo.version import benchmark_version
+from benchmark import benchmark
+from benchmark.parse import FPGA_SUFFIX as PARSE_FPGA_SUFFIX
+from benchmark.parse import parse_records_from_json
+from vollo_model_zoo import catalog, fpga, vm, zoo
 
-VERSION = "0.0.0+zoo.0.0.0"
-# The config card results are under.
 V80_FPGA = "V80" + fpga.FPGA_SUFFIX
+HW_CONFIG = vm.CONFIGS["V80"]
 
 
-def _save_config(config: vc.Config, path):
-    config.save(str(path))
-    return path
+def test_parse_reads_the_suffix_fpga_writes():
+    # Two copies, as `benchmark/` can't import the zoo (see `fpga.FPGA_SUFFIX`).
+    assert fpga.FPGA_SUFFIX == PARSE_FPGA_SUFFIX
 
 
-@pytest.fixture
-def hw_config(tmp_path):
-    return _save_config(vm.CONFIGS["V80"], tmp_path / "hw_config.json")
+def _output(mean=1.5, median=1.4, p99=3.0) -> dict:
+    return dict(metrics=dict(latency_us=dict(mean=mean, median=median, p99=p99)))
+
+
+STATS = dict(mean=1.5, median=1.4, p99=3.0)
+
+
+class FakeCard(fpga.Card):
+    """A card whose runs are `run(program, index, kind)`, by default `_output()`."""
+
+    def __init__(self, run=None):
+        super().__init__(example=Path("vollo-example"), device="0")
+        self.runs = []
+        self._run = run or (lambda program, index, kind: _output())
+
+    def run(self, program, index, kind):
+        assert program.exists()
+        self.runs.append((program.stem, index, kind))
+        return self._run(program, index, kind)
 
 
 def _slp_sizes() -> list[str]:
-    return [size["name"] for size in catalog.listing()["slp"]["sizes"]]
+    return list(catalog.named_sizes("slp"))
 
 
-def _skip_all_but(model: str) -> list[str]:
-    return [arg for m in catalog.models() if m != model for arg in ("--skip", m)]
+def _results(model="slp", card=None, skips=()) -> list[dict]:
+    card = card or FakeCard()
+    return list(fpga.get_results(model, "V80", HW_CONFIG, card, skips))
 
 
-def _compile_argv(hw_config, out, config: str = "V80") -> list[str]:
-    return ["--config", config, "--hw-config", str(hw_config), "--out", str(out)]
-
-
-def _listed(out) -> list[list[str]]:
-    return [line.split() for line in (out / "sizes.txt").read_text().splitlines()]
+def _executable(path: Path, script: str) -> Path:
+    path.write_text(f"#!{sys.executable}\n{script}")
+    path.chmod(0o755)
+    return path
 
 
 # Config detection
 
 
+def _loaded(name: str, tmp_path) -> vc.Config:
+    path = tmp_path / "hw_config.json"
+    vm.CONFIGS[name].save(str(path))
+    return vc.Config.load(str(path))
+
+
 @pytest.mark.parametrize("name", list(vm.CONFIGS))
 def test_detect_config_of_every_zoo_config(name, tmp_path):
     """A card reporting exactly a zoo config is detected as it, twins included."""
-    path = _save_config(vm.CONFIGS[name], tmp_path / "hw_config.json")
-    assert fpga.detect_config(vc.Config.load(str(path))) == name
+    assert fpga.detect_config(_loaded(name, tmp_path)) == name
 
 
 @pytest.mark.parametrize("name", ["V80", "V80LL"])
 def test_detect_config_tells_v80_from_v80ll_by_clock(name, tmp_path):
-    """V80 and V80LL differ only in name and clock; a renamed card is told by clock."""
-    path = _save_config(vm.CONFIGS[name], tmp_path / "hw_config.json")
-    loaded = vc.Config.load(str(path))
+    loaded = _loaded(name, tmp_path)
     loaded.name = "renamed-by-some-release"
     assert fpga.detect_config(loaded) == name
 
 
-def test_detect_config_ignores_a_name_and_clock_it_does_not_know(hw_config):
-    """The hardware matching alone is enough when only one config is that hardware."""
-    loaded = vc.Config.load(str(_save_config(vm.CONFIGS["IA-840f"], hw_config)))
+def test_detect_config_ignores_a_name_and_clock_it_does_not_know(tmp_path):
+    """Hardware alone is enough when only one config is that hardware."""
+    loaded = _loaded("IA-840f", tmp_path)
     loaded.name = "renamed-by-some-release"
     loaded.clock_mhz = 123.0
     assert fpga.detect_config(loaded) == "IA-840f"
@@ -79,266 +100,309 @@ def test_detect_config_is_an_error_when_twins_cannot_be_told_apart(tmp_path):
     """IA-420f and NT400D11 are one hardware at one clock: nothing to choose on."""
     if not {"IA-420f", "NT400D11"} <= vm.CONFIGS.keys():
         pytest.skip("this SDK lacks one of the twin configs")
-    path = _save_config(vm.CONFIGS["IA-420f"], tmp_path / "hw_config.json")
-    loaded = vc.Config.load(str(path))
+    loaded = _loaded("IA-420f", tmp_path)
     loaded.name = "renamed-by-some-release"
     with pytest.raises(ValueError, match="IA-420f.*NT400D11"):
         fpga.detect_config(loaded)
 
 
-def test_config_main_prints_the_config_or_fails(hw_config, tmp_path, capsys):
-    assert fpga.config_main(["--hw-config", str(hw_config)]) == 0
-    assert capsys.readouterr().out.strip() == "V80"
-
-    loaded = vc.Config.load(str(hw_config))
-    loaded.num_cores += 1
-    odd = _save_config(loaded, tmp_path / "odd.json")
-    assert fpga.config_main(["--hw-config", str(odd)]) == 1
-    assert "no zoo config" in capsys.readouterr().err
-
-
-# Compiling
-
-
-def test_compile_only_what_is_asked_for(tmp_path, hw_config):
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp")) == 0
-
-    sizes = _listed(out)
-    assert sizes
-    assert any((out / f"{m}-{s}.vollo").exists() for m, s in sizes)
-    # Skipped models are left out entirely, not listed as skipped.
-    assert {model for model, _ in sizes} == {"slp"}
-    for model, size in sizes:
-        name = f"{model}-{size}"
-        compiled = (out / f"{name}.vollo").exists()
-        error = out / f"{name}.error.json"
-        # Exactly one outcome per size, and the zoo's own slp never fails to
-        # compile, though a size may not fit.
-        assert compiled != error.exists(), name
-        if error.exists():
-            assert json.loads(error.read_text()) in (
-                {"AllocationError": 0},
-                {"SaveError": 1},
-            )
-        if compiled:
-            assert (out / f"{name}.num-models").read_text().strip() == "1"
-            (info,) = json.loads((out / f"{name}.meta.json").read_text())
-            assert info["param_count"] > 0
-            assert info["cycle_count"] > 0
+def test_read_hw_config_from_vollo_tool(tmp_path, monkeypatch):
+    path = tmp_path / "v80.json"
+    HW_CONFIG.save(str(path))
+    (tmp_path / "bin").mkdir()
+    _executable(
+        tmp_path / "bin" / "vollo-tool",
+        "import json\n"
+        f"hw_config = json.load(open({str(path)!r}))\n"
+        "print(json.dumps([{'hw_config': hw_config}]))\n",
+    )
+    monkeypatch.setenv("VOLLO_SDK", str(tmp_path))
+    assert fpga.read_hw_config("0") == HW_CONFIG
 
 
-def test_compile_skips_one_size(tmp_path, hw_config):
-    first, *_ = _slp_sizes()
-    out = tmp_path / "programs"
-    argv = _compile_argv(hw_config, out) + _skip_all_but("slp")
-    assert fpga.compile_main(argv + ["--skip", f"slp-{first}"]) == 0
-    assert {size for _, size in _listed(out)} == set(_slp_sizes()) - {first}
+def test_read_hw_config_failing_is_a_setup_error(tmp_path, monkeypatch):
+    (tmp_path / "bin").mkdir()
+    _executable(tmp_path / "bin" / "vollo-tool", "import sys\nsys.exit(1)\n")
+    monkeypatch.setenv("VOLLO_SDK", str(tmp_path))
+    with pytest.raises(fpga.SetupError, match="device 0"):
+        fpga.read_hw_config("0")
+    monkeypatch.delenv("VOLLO_SDK")
+    with pytest.raises(fpga.SetupError, match="VOLLO_SDK"):
+        fpga.read_hw_config("0")
 
 
-def test_compile_rejects_a_skip_naming_nothing(tmp_path, hw_config, capsys):
-    out = tmp_path / "programs"
-    argv = _compile_argv(hw_config, out) + _skip_all_but("slp")
-    with pytest.raises(SystemExit) as exit:
-        fpga.compile_main(argv + ["--skip", "slp-no-such-size"])
-    assert exit.value.code != 0
-    assert "slp-no-such-size" in capsys.readouterr().err
-    # Nothing was compiled.
-    assert not (out / "sizes.txt").exists()
+# Running with the SDK's compiler
 
 
-def test_compile_sweeps_experimental_models_but_not_sizes(tmp_path, hw_config):
-    """As the VM benchmarks: an experimental model is compiled, and every
-    model's experimental sizes are left out."""
-    listing = catalog.listing()
-    experimental_sizes = {
-        (model, size["name"])
-        for model, entry in listing.items()
-        for size in entry["sizes"]
-        if size["experimental"] is not None
-    }
-    experimental = [m for m, entry in listing.items() if entry["experimental"]]
-    # Compile only the models concerned, so the test stays cheap.
-    concerned = set(experimental) | {model for model, _ in experimental_sizes}
-    if not concerned:
-        pytest.skip("no model or size is experimental at the moment")
-    skips = [
-        arg
-        for model in catalog.models()
-        if model not in concerned
-        for arg in ("--skip", model)
-    ]
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + skips) == 0
-    listed = {tuple(line) for line in _listed(out)}
-    assert not experimental_sizes & listed
-    for model in experimental:
-        named = catalog.named_sizes(model)
-        expected = {
-            (model, size["name"])
-            for size in listing[model]["sizes"]
-            if size["experimental"] is None and vm.runs_on(named[size["name"]], "V80")
-        }
-        assert expected and expected <= listed
+INSTALLED = importlib.metadata.version("vollo-compiler")
 
 
-def test_compile_checks_features_on_the_cards_hw_config(
-    tmp_path, hw_config, monkeypatch
-):
-    """A size needing a feature the card lacks is left out, even if the zoo's
-    config of the same name has it."""
-    asked = []
+@pytest.fixture
+def sdk(tmp_path, monkeypatch):
+    """A `$VOLLO_SDK` of version `INSTALLED`, re-running nothing."""
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / f"vollo_compiler-{INSTALLED}-py3-none-any.whl").touch()
+    monkeypatch.setenv("VOLLO_SDK", str(tmp_path))
+    monkeypatch.setenv("UV", "/bin/uv")
+    monkeypatch.delenv(fpga._RERUN, raising=False)
+    reruns = []
 
-    def runs_on(size, config):
-        asked.append(config)
-        return False
+    def execv(path, args):
+        reruns.append(args)
+        raise SystemExit  # as the process would be gone
 
-    monkeypatch.setattr(vm, "runs_on", runs_on)
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp")) == 0
-    assert asked and all(isinstance(config, vc.Config) for config in asked)
-    assert asked[0] == vc.Config.load(str(hw_config))
-    assert _listed(out) == []
+    monkeypatch.setattr(fpga.os, "execv", execv)
+    return reruns
+
+
+def _sdk_of(version: str):
+    (wheel,) = Path(os.environ["VOLLO_SDK"], "python").iterdir()
+    wheel.rename(wheel.with_name(f"vollo_compiler-{version}-py3-none-any.whl"))
+
+
+def test_the_sdks_compiler_runs_as_is(sdk):
+    fpga.use_sdk_compiler(["vollo_model_zoo.zoo", "slp", "--fpga"])
+    assert sdk == []
+
+
+def test_another_compiler_reruns_with_the_sdks(sdk):
+    _sdk_of("99.0.0")
+    with pytest.raises(SystemExit):
+        fpga.use_sdk_compiler(["vollo_model_zoo.zoo", "slp", "--fpga"])
+    ((uv, run, *options),) = sdk
+    assert (uv, run) == ("/bin/uv", "run")
+    assert options[:2] == ["--find-links", os.environ["VOLLO_SDK"] + "/python"]
+    assert "vollo-compiler==99.0.0" in options and "vollo-torch==99.0.0" in options
+    # The floors, for uv to refuse an older SDK.
+    assert any(option.startswith("vollo-compiler>=") for option in options)
+    assert options[-5:] == ["python", "-m", "vollo_model_zoo.zoo", "slp", "--fpga"]
+    assert os.environ[fpga._RERUN]
+
+
+def test_a_rerun_still_on_another_compiler_is_a_setup_error(sdk, monkeypatch):
+    _sdk_of("99.0.0")
+    monkeypatch.setenv(fpga._RERUN, "1")
+    with pytest.raises(fpga.SetupError, match="99.0.0"):
+        fpga.use_sdk_compiler(["vollo_model_zoo.zoo"])
+    assert sdk == []
+
+
+def test_an_sdk_without_one_wheel_is_a_setup_error(sdk):
+    _sdk_of("99.0.0")
+    Path(os.environ["VOLLO_SDK"], "python", "vollo_compiler-1-x.whl").touch()
+    with pytest.raises(fpga.SetupError, match="found 2"):
+        fpga.use_sdk_compiler(["vollo_model_zoo.zoo"])
+
+
+# One run of vollo-example
+
+
+def _card(tmp_path, script: str, timeout_s: float = 600.0) -> fpga.Card:
+    example = _executable(tmp_path / "vollo-example", script)
+    return fpga.Card(example=example, device="3", spacing_ns=7, timeout_s=timeout_s)
+
+
+def _prints(output) -> str:
+    return f"import json\nprint(json.dumps({output!r}))\n"
+
+
+def test_run_reads_the_output_and_passes_the_options(tmp_path):
+    args = tmp_path / "args.json"
+    card = _card(
+        tmp_path,
+        f"import json, sys\njson.dump(sys.argv[1:], open({str(args)!r}, 'a'))\n"
+        + _prints(_output()),
+    )
+    program = tmp_path / "p.vollo"
+    assert card.run(program, 1, "contiguous") == _output()
+    contiguous = json.loads(args.read_text())
+    args.unlink()
+    assert card.run(program, 1, "spaced") == _output()
+    spaced = json.loads(args.read_text())
+
+    for argv in (contiguous, spaced):
+        assert argv[-2:] == ["--json", str(program)]
+        assert argv[argv.index("--device") + 1] == "3"
+        assert argv[argv.index("--model-index") + 1] == "1"
+    assert "--inference-spacing-ns" not in contiguous
+    assert spaced[spaced.index("--inference-spacing-ns") + 1] == "7"
+
+
+MEAN, P99 = "metrics.latency_us.mean", "metrics.latency_us.p99"
 
 
 @pytest.mark.parametrize(
-    "error, message, entry",
+    "script, error",
     [
-        # Doesn't fit, as `vm.to_dict` writes it.
-        (vc.AllocationError, "too big", {"AllocationError": 0}),
-        (vc.SaveError, "too big", {"SaveError": 1}),
-        # As the VM records it.
-        (
-            ValueError,
-            "unsupported function 'fft_fft': found 1",
-            {"ValueError": "unsupported function 'fft_fft': found 1"},
+        pytest.param("import sys; sys.exit(3)", "exited with 3", id="exit"),
+        pytest.param("print('x')", "did not print valid JSON", id="not-json"),
+        pytest.param(_prints({}), f"output lacks {MEAN}, {P99}", id="empty"),
+        pytest.param(
+            _prints(_output(mean=None)), f"output lacks {MEAN}", id="null-mean"
         ),
-        # Any other failure, with the whole message, not only its last line.
-        (
-            RuntimeError,
-            "boom\non two lines",
-            {"CompileError": "RuntimeError: boom\non two lines"},
-        ),
-        # An `assert` failing inside the SDK is that size's CompileError, not
-        # the end of the run.
-        (
-            AssertionError,
-            "an assert inside vollo_torch",
-            {"CompileError": "AssertionError: an assert inside vollo_torch"},
-        ),
+        pytest.param(_prints(_output(mean=0)), f"output has {MEAN} = 0", id="zero"),
     ],
 )
-def test_compile_records_a_size_that_fails(
-    error, message, entry, tmp_path, hw_config, monkeypatch
-):
-    def fails(zoo, config):
-        raise error(message)
+def test_run_records_a_failure_as_its_run_error(script, error, tmp_path):
+    card = _card(tmp_path, script)
+    run = card.run(tmp_path / "p.vollo", 0, "spaced")
+    assert run == {"RunError": f"vollo-example {error}"}
+    assert not card.timed_out
+
+
+def test_run_timing_out_stops_the_card(tmp_path):
+    card = _card(tmp_path, "import time\ntime.sleep(10)\n", timeout_s=0.2)
+    assert card.run(tmp_path / "p.vollo", 0, "contiguous") == {
+        "RunError": "timed out after 0.2s"
+    }
+    assert card.timed_out
+
+
+# Results
+
+
+def test_results_of_every_size(capsys):
+    card = FakeCard(
+        lambda program, index, kind: _output(mean=3 if kind == "spaced" else 2)
+    )
+    results = _results(card=card)
+    assert len(results) == len(_slp_sizes())
+
+    compiled = [entry["Ok"] for entry in results if "Ok" in entry]
+    assert compiled, "slp should fit a V80"
+    for ok, (name, _, _) in zip(compiled, card.runs[::2]):
+        assert ok["config"] == V80_FPGA
+        assert ok["param_count"] > 0 and ok["cycle_count"] > 0
+        # Each latency is its run's mean, as a float.
+        assert ok["latency_spaced"] == {"microseconds": 3.0}
+        assert ok["latency_contiguous"] == {"microseconds": 2.0}
+        assert type(ok["latency_spaced"]["microseconds"]) is float
+        assert ok["hardware"]["name"] == name
+        assert ok["hardware"]["model_index"] == 0
+        assert ok["hardware"]["contiguous"] == dict(mean=2.0, median=1.4, p99=3.0)
+    # Each compiled size runs contiguous, then spaced.
+    assert [kind for _, _, kind in card.runs] == ["contiguous", "spaced"] * len(
+        compiled
+    )
+    json.dumps(results)
+
+
+@pytest.mark.parametrize("failed", ["contiguous", "spaced"])
+def test_one_run_failing_keeps_the_other(failed):
+    error = {"RunError": "vollo-example exited with 1"}
+    card = FakeCard(lambda program, index, kind: error if kind == failed else _output())
+    ok = next(entry["Ok"] for entry in _results(card=card) if "Ok" in entry)
+    other = {"contiguous": "spaced", "spaced": "contiguous"}[failed]
+    assert ok[f"latency_{failed}"] is None
+    assert ok[f"latency_{other}"] == {"microseconds": 1.5}
+    assert ok["hardware"][failed] == error
+    assert ok["hardware"][other] == STATS
+
+
+def test_both_runs_failing_is_a_run_error():
+    def run(program, index, kind):
+        return {"RunError": f"{kind} failed"}
+
+    results = _results(card=FakeCard(run))
+    assert {"RunError": "contiguous failed"} in results
+    assert not any("Ok" in entry for entry in results)
+
+
+def test_a_timeout_skips_every_later_run():
+    def run(program, index, kind):
+        card.timed_out = True
+        return {"RunError": "timed out after 600s"}
+
+    card = FakeCard(run)
+    first, *rest = [
+        entry for entry in _results(card=card) if "AllocationError" not in entry
+    ]
+    assert first == {"RunError": "timed out after 600s"}
+    assert rest and all(entry == fpga._TIMED_OUT for entry in rest)
+    assert len(card.runs) == 1
+
+
+@pytest.mark.parametrize(
+    "error, entry",
+    [
+        # As the VM records them.
+        (vc.AllocationError("too big"), {"AllocationError": 0}),
+        (vc.SaveError("too big"), {"SaveError": 1}),
+        (ValueError("bad op"), {"ValueError": "bad op"}),
+        # Anything else, with its whole message.
+        (RuntimeError("a\nb"), {"CompileError": "RuntimeError: a\nb"}),
+        (AssertionError("x"), {"CompileError": "AssertionError: x"}),
+    ],
+    ids=["allocation", "save", "value", "runtime", "assertion"],
+)
+def test_a_size_that_fails_to_compile(error, entry, monkeypatch):
+    def fails(built, config):
+        raise error
 
     monkeypatch.setattr(vm, "compile_instance", fails)
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp")) == 0
-    for model, size in _listed(out):
-        assert not (out / f"{model}-{size}.vollo").exists()
-
-    runs = tmp_path / "runs"
-    runs.mkdir()
-    entries = fpga.collect(out, runs, "V80", VERSION)[VERSION]["slp"][V80_FPGA]
-    assert entries == [entry] * len(_slp_sizes())
-
-
-class _PartSavedProgram:
-    """A compiled program whose `save` writes part of the `.vollo`, then fails."""
-
-    def num_models(self):
-        return 1
-
-    def save(self, path):
-        Path(path).write_bytes(b"part of a program")
-        raise RuntimeError("bogus save")
-
-
-def test_compile_leaves_no_program_for_a_size_that_fails_to_save(
-    tmp_path, hw_config, monkeypatch
-):
-    """scripts/fpga-benchmark.sh runs every `.vollo` it finds, so a size
-    recorded as an error must not leave one (or its other files) behind."""
-    monkeypatch.setattr(vm, "compile_instance", lambda zoo, config: _PartSavedProgram())
-    monkeypatch.setattr(vm, "program_results", lambda zoo, program, config: [])
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp")) == 0
-
-    for model, size in _listed(out):
-        name = f"{model}-{size}"
-        assert json.loads((out / f"{name}.error.json").read_text()) == {
-            "CompileError": "RuntimeError: bogus save"
-        }
-        for suffix in (".vollo", ".num-models", ".meta.json"):
-            assert not (out / f"{name}{suffix}").exists(), suffix
+    card = FakeCard()
+    assert _results(card=card) == [entry] * len(_slp_sizes())
+    assert card.runs == []
 
 
 @pytest.mark.parametrize(
-    "error",
-    [
-        # `compile_instance` rejecting a size: the zoo's limitation.
-        vm.ZooArgumentError("Can't compile for bogus boards"),
-        # The machine running out of memory, not anything the SDK did.
-        MemoryError("bogus"),
-    ],
+    "error", [vm.ZooArgumentError("bogus boards"), MemoryError("bogus")]
 )
-def test_compile_does_not_hide_an_error_as_a_compile_error(
-    error, tmp_path, hw_config, monkeypatch
-):
-    def raises(zoo, config):
+def test_an_error_not_the_sdks_is_not_a_compile_error(error, monkeypatch):
+    def raises(built, config):
         raise error
 
     monkeypatch.setattr(vm, "compile_instance", raises)
-    out = tmp_path / "programs"
     with pytest.raises(type(error), match="bogus"):
-        fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp"))
+        _results()
 
 
-# The types `_compile_size` would otherwise record as a size's compile result.
 @pytest.mark.parametrize("error", [AssertionError("bogus"), ValueError("bogus")])
-def test_compile_does_not_hide_a_bug_building_a_size(
-    error, tmp_path, hw_config, monkeypatch
-):
-    """Building a size is the zoo's own code, so anything it raises is a zoo
-    bug, as on the VM path, not a size's compile result."""
-
+def test_a_bug_building_a_size_is_not_a_compile_error(error, monkeypatch):
     def build(model, size, config):
         raise error
 
     monkeypatch.setattr(catalog, "build", build)
-    out = tmp_path / "programs"
     with pytest.raises(type(error), match="bogus"):
-        fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp"))
+        _results()
 
 
-def test_compile_multi_model_program(tmp_path, hw_config):
-    """A multi-model size is one program with an info per model."""
-    first, *rest = [s["name"] for s in catalog.listing()["rnnt"]["sizes"]]
-    skips = [arg for size in rest for arg in ("--skip", f"rnnt-{size}")]
-    out = tmp_path / "programs"
-    argv = _compile_argv(hw_config, out) + _skip_all_but("rnnt") + skips
-    assert fpga.compile_main(argv) == 0
+def test_skips_a_size():
+    first, *rest = _slp_sizes()
+    assert len(_results(skips=[f"slp-{first}"])) == len(rest)
+    assert _results(skips=["slp"]) == []
 
-    assert _listed(out) == [["rnnt", first]]
-    name = f"rnnt-{first}"
-    assert (out / f"{name}.vollo").exists()
-    infos = json.loads((out / f"{name}.meta.json").read_text())
-    assert len(infos) > 1
-    assert int((out / f"{name}.num-models").read_text()) == len(infos)
-    assert all(info["cycle_count"] > 0 for info in infos)
-    assert len({info["meta"]["prog"] for info in infos}) == len(infos)
+
+def test_sweeps_on_the_cards_hw_config(monkeypatch):
+    """A size is swept, features included, against the card's hw config."""
+    asked = []
+
+    def in_sweep(size, config):
+        asked.append(config)
+        return False
+
+    monkeypatch.setattr(vm, "in_sweep", in_sweep)
+    assert _results() == []
+    assert asked and all(config is HW_CONFIG for config in asked)
+
+
+def test_a_multi_model_size_has_an_entry_per_model():
+    _, *rest = catalog.named_sizes("rnnt")
+    card = FakeCard()
+    results = _results("rnnt", card, skips=[f"rnnt-{size}" for size in rest])
+    assert len(results) > 1
+    assert [entry["Ok"]["hardware"]["model_index"] for entry in results] == list(
+        range(len(results))
+    )
+    assert len({entry["Ok"]["meta"]["prog"] for entry in results}) == len(results)
 
 
 def test_program_results_match_vollo_info():
-    """The saved program is the one the zoo measures: what it records about a
-    size is what the VM benchmarks do."""
+    """The saved program is the one the VM measures."""
     name = _slp_sizes()[0]
-    zoo = catalog.build("slp", name, "V80")
-    program = vm.compile_instance(zoo, vm.CONFIGS["V80"])
-    (result,) = vm.program_results(zoo, program, "V80")
+    built = catalog.build("slp", name, "V80")
+    program = vm.compile_instance(built, vm.CONFIGS["V80"])
+    (result,) = vm.program_results(built, program, "V80")
     assert result == vm.vollo_info(**catalog.build("slp", name, "V80"), config="V80")
 
 
@@ -351,11 +415,8 @@ def _named_parameters(fn) -> set[str]:
 
 
 def test_compile_instance_compiles_every_argument_vollo_info_takes():
-    """A size's arguments are `vollo_info`'s (`test_catalog.py`), so the
-    functions `compile_instance` hands them to must name every one it doesn't
-    handle itself: one `vollo_info` gained would otherwise go on through
-    `_vollo_compile`'s `**kwargs` to `to_nnir`, and fail there as if the SDK
-    had."""
+    """An argument `vollo_info` gained would otherwise go through
+    `_vollo_compile`'s `**kwargs` to `to_nnir`, and fail there as if the SDK had."""
     handled = {"meta", "boards"}
     assert _named_parameters(vm.vollo_info) - handled <= _named_parameters(
         vm._vollo_compile
@@ -366,269 +427,96 @@ def test_compile_instance_compiles_every_argument_vollo_info_takes():
 
 
 def test_compile_instance_rejects_several_boards():
-    zoo = catalog.build("slp", _slp_sizes()[0], "V80")
+    built = catalog.build("slp", _slp_sizes()[0], "V80")
     with pytest.raises(vm.ZooArgumentError, match="4 boards"):
-        vm.compile_instance({**zoo, "boards": 4}, vm.CONFIGS["V80"])
-    # One board is the config itself.
-    vm.compile_instance({**zoo, "boards": 1}, vm.CONFIGS["V80"])
+        vm.compile_instance({**built, "boards": 4}, vm.CONFIGS["V80"])
+    vm.compile_instance({**built, "boards": 1}, vm.CONFIGS["V80"])
 
 
-# Collecting
-
-
-def _write_run(runs, name, index, mean, median, p99, contiguous_mean=None):
-    """What `vollo-example --json` prints, as `fpga.py` reads it."""
-    for kind, kind_mean in (("contiguous", contiguous_mean), ("spaced", None)):
-        latency = dict(mean=mean if kind_mean is None else kind_mean)
-        metrics = dict(latency_us=dict(latency, median=median, p99=p99))
-        (runs / f"{name}.{index}.{kind}.json").write_text(
-            json.dumps(dict(metrics=metrics))
-        )
+# Commands
 
 
 @pytest.fixture
-def fake_results(tmp_path):
-    """One of every outcome a size can have, as the script leaves them."""
-    programs, runs = tmp_path / "programs", tmp_path / "runs"
-    programs.mkdir()
-    runs.mkdir()
-    info = dict(param_count=10, cycle_count=100, meta={"width": 4})
-    sizes = [
-        ("m", "ok"),
-        ("m", "norun"),
-        ("m", "nofit"),
-        ("m", "nosave"),
-        ("m", "broken"),
-        ("m", "contiguousfail"),
-        ("m", "spacedfail"),
-        ("multi", "two"),
-    ]
-    (programs / "sizes.txt").write_text("".join(f"{m} {s}\n" for m, s in sizes))
-    (programs / "m-ok.meta.json").write_text(json.dumps([info]))
-    (programs / "m-norun.meta.json").write_text(json.dumps([info]))
-    (programs / "m-nofit.error.json").write_text('{"AllocationError": 0}')
-    (programs / "m-nosave.error.json").write_text('{"SaveError": 1}')
-    (programs / "m-broken.error.json").write_text('{"ValueError": "unsupported op"}')
-    (programs / "multi-two.meta.json").write_text(
-        json.dumps([dict(info, meta={"prog": "a"}), dict(info, meta={"prog": "b"})])
-    )
-
-    _write_run(runs, "m-ok", 0, mean=1.5, median=1.4, p99=3.0, contiguous_mean=2.0)
-    # One run of the two failed, as the script leaves it: the failed run's JSON
-    # may be there too, but its run-error wins.
-    for name, failed in (
-        ("m-contiguousfail", "contiguous"),
-        ("m-spacedfail", "spaced"),
-    ):
-        (programs / f"{name}.meta.json").write_text(json.dumps([info]))
-        _write_run(runs, name, 0, mean=1.5, median=1.4, p99=3.0)
-        (runs / f"{name}.0.{failed}.run-error").write_text(
-            "vollo-example exited with 1\n"
-        )
-    (runs / "multi-two.0.contiguous.run-error").write_text("timed out after 600s\n")
-    (runs / "multi-two.1.skipped").write_text("an earlier run timed out\n")
-    return programs, runs
+def card(monkeypatch):
+    """`zoo --fpga` / `benchmark --fpga` find a V80 with this card."""
+    card = FakeCard()
+    monkeypatch.setattr(fpga, "use_sdk_compiler", lambda rerun: None)
+    monkeypatch.setattr(fpga, "_setup", lambda args: ("V80", HW_CONFIG, card))
+    return card
 
 
-def test_collect_every_outcome(fake_results):
-    programs, runs = fake_results
-    data = fpga.collect(programs, runs, "V80", VERSION)
-    assert list(data) == [VERSION]
-    # Under their own config, so card results never pass for the VM's.
-    assert list(data[VERSION]["m"]) == [V80_FPGA]
-    (
-        ok,
-        norun,
-        nofit,
-        nosave,
-        broken,
-        contiguousfail,
-        spacedfail,
-    ) = data[VERSION]["m"][V80_FPGA]
-
-    assert ok["Ok"]["config"] == V80_FPGA
-    assert ok["Ok"]["param_count"] == 10
-    assert ok["Ok"]["cycle_count"] == 100
-    assert ok["Ok"]["meta"] == {"width": 4}
-    # Each latency is the mean of its own run.
-    assert ok["Ok"]["latency_spaced"] == {"microseconds": 1.5}
-    assert ok["Ok"]["latency_contiguous"] == {"microseconds": 2.0}
-    hardware = ok["Ok"]["hardware"]
-    assert hardware["name"] == "m-ok"
-    assert hardware["model_index"] == 0
-    assert "hw_config" not in hardware
-    assert hardware["contiguous"] == dict(mean=2.0, median=1.4, p99=3.0)
-    assert hardware["spaced"] == dict(mean=1.5, median=1.4, p99=3.0)
-
-    assert norun == {"RunError": "no run result"}
-    assert nofit == {"AllocationError": 0}
-    assert nosave == {"SaveError": 1}
-    assert broken == {"ValueError": "unsupported op"}
-
-    # One run failed: still Ok, with that run's latency null and its error in
-    # `hardware`, and the other run's numbers kept.
-    stats = dict(mean=1.5, median=1.4, p99=3.0)
-    error = {"RunError": "vollo-example exited with 1"}
-    assert contiguousfail["Ok"]["latency_contiguous"] is None
-    assert contiguousfail["Ok"]["latency_spaced"] == {"microseconds": 1.5}
-    assert contiguousfail["Ok"]["hardware"]["contiguous"] == error
-    assert contiguousfail["Ok"]["hardware"]["spaced"] == stats
-    assert spacedfail["Ok"]["latency_spaced"] is None
-    assert spacedfail["Ok"]["latency_contiguous"] == {"microseconds": 1.5}
-    assert spacedfail["Ok"]["hardware"]["contiguous"] == stats
-    assert spacedfail["Ok"]["hardware"]["spaced"] == error
-
-    # One entry per model of a multi-model program, each with its own outcome.
-    assert data[VERSION]["multi"][V80_FPGA] == [
-        {"RunError": "timed out after 600s"},
-        {"Skipped": "an earlier run timed out"},
-    ]
+def _all_but(model: str) -> list[str]:
+    return [arg for m in catalog.models() if m != model for arg in ("--skip", m)]
 
 
-def test_collect_records_an_unexpected_run_output_as_its_run_error(tmp_path):
-    """A run whose output is a JSON object without a number `collect` reads is
-    that run's error, rather than failing the collection of every run."""
-    programs, runs = tmp_path / "programs", tmp_path / "runs"
-    programs.mkdir()
-    runs.mkdir()
-    info = dict(param_count=10, cycle_count=100, meta={"width": 4})
-    sizes = ["nop99", "nullmean", "bothbad", "ok"]
-    (programs / "sizes.txt").write_text("".join(f"m {s}\n" for s in sizes))
-    for size in sizes:
-        (programs / f"m-{size}.meta.json").write_text(json.dumps([info]))
-        _write_run(runs, f"m-{size}", 0, mean=1.5, median=1.4, p99=3.0)
-
-    # Contiguous lacks its p99; spaced is fine.
-    run = runs / "m-nop99.0.contiguous.json"
-    output = json.loads(run.read_text())
-    del output["metrics"]["latency_us"]["p99"]
-    run.write_text(json.dumps(output))
-    # Spaced has its mean, but not as a number; contiguous is fine.
-    run = runs / "m-nullmean.0.spaced.json"
-    output = json.loads(run.read_text())
-    output["metrics"]["latency_us"]["mean"] = None
-    run.write_text(json.dumps(output))
-    # Both are JSON, but neither is a run's output.
-    (runs / "m-bothbad.0.contiguous.json").write_text("{}")
-    (runs / "m-bothbad.0.spaced.json").write_text("[]")
-
-    data = fpga.collect(programs, runs, "V80", VERSION)
-    nop99, nullmean, bothbad, ok = data[VERSION]["m"][V80_FPGA]
-
-    stats = dict(mean=1.5, median=1.4, p99=3.0)
-    assert nop99["Ok"]["latency_contiguous"] is None
-    assert nop99["Ok"]["latency_spaced"] == {"microseconds": 1.5}
-    assert nop99["Ok"]["hardware"]["contiguous"] == {
-        "RunError": "vollo-example output lacks metrics.latency_us.p99"
-    }
-    assert nop99["Ok"]["hardware"]["spaced"] == stats
-
-    assert nullmean["Ok"]["latency_spaced"] is None
-    assert nullmean["Ok"]["latency_contiguous"] == {"microseconds": 1.5}
-    assert nullmean["Ok"]["hardware"]["contiguous"] == stats
-    assert nullmean["Ok"]["hardware"]["spaced"] == {
-        "RunError": "vollo-example output lacks metrics.latency_us.mean"
-    }
-
-    # Both failed: the entry is the contiguous run's error, as for any run error.
-    assert bothbad == {
-        "RunError": "vollo-example output lacks metrics.latency_us.mean, "
-        "metrics.latency_us.p99"
-    }
-
-    # The sizes around them are unaffected.
-    assert ok["Ok"]["hardware"]["contiguous"] == stats
-    assert ok["Ok"]["hardware"]["spaced"] == stats
+def _benchmark(out, *args: str) -> int:
+    return benchmark.main(["--fpga", "--json_output", str(out), *args])
 
 
-def test_collect_records_a_number_out_of_range_as_its_run_error(tmp_path):
-    """A zero latency would report nonsense: it is that run's error, and the
-    other sizes are still collected."""
-    programs, runs = tmp_path / "programs", tmp_path / "runs"
-    programs.mkdir()
-    runs.mkdir()
-    info = dict(param_count=10, cycle_count=100, meta={"width": 4})
-    (programs / "sizes.txt").write_text("m zero\nm ok\n")
-    for size in ("zero", "ok"):
-        (programs / f"m-{size}.meta.json").write_text(json.dumps([info]))
-    _write_run(runs, "m-zero", 0, mean=0, median=0, p99=3.0)
-    _write_run(runs, "m-ok", 0, mean=1.5, median=1.4, p99=3.0)
-
-    zero, ok = fpga.collect(programs, runs, "V80", VERSION)[VERSION]["m"][V80_FPGA]
-    assert zero == {"RunError": "vollo-example output has metrics.latency_us.mean = 0"}
-    assert ok["Ok"]["latency_contiguous"] == {"microseconds": 1.5}
-
-
-def test_collect_writes_whole_number_latencies_as_floats(tmp_path):
-    """A C program may print 3.0 as `3`; `parse` reads latencies as floats, so
-    an int would cost `plot` and `report` the whole file."""
-    programs, runs = tmp_path / "programs", tmp_path / "runs"
-    programs.mkdir()
-    runs.mkdir()
-    info = dict(param_count=10, cycle_count=100, meta={"width": 4})
-    (programs / "sizes.txt").write_text("m ints\n")
-    (programs / "m-ints.meta.json").write_text(json.dumps([info]))
-    _write_run(runs, "m-ints", 0, mean=3, median=2, p99=4)
-
-    data = fpga.collect(programs, runs, "V80", VERSION)
-    (ints,) = data[VERSION]["m"][V80_FPGA]
-    assert ints["Ok"]["latency_spaced"] == {"microseconds": 3.0}
-    assert type(ints["Ok"]["latency_spaced"]["microseconds"]) is float
-    for kind in ("contiguous", "spaced"):
-        assert all(type(v) is float for v in ints["Ok"]["hardware"][kind].values()), (
-            kind
-        )
-
+def test_benchmark_writes_the_results_json(card, tmp_path, monkeypatch):
     out = tmp_path / "results.json"
-    out.write_text(json.dumps(data))
-    (record,) = parse_records_from_json(out)
-    assert record["latency_spaced"] == 3.0
+    assert _benchmark(out, *_all_but("slp")) == 0
 
+    (data,) = json.loads(out.read_text()).values()
+    assert list(data) == ["slp"]
+    assert list(data["slp"]) == [V80_FPGA]
+    assert len(data["slp"][V80_FPGA]) == len(_slp_sizes())
+    assert vc.Config.load(str(tmp_path / "results.hw_config.json")) == HW_CONFIG
 
-def test_collect_main_writes_the_results_json(fake_results, tmp_path):
-    programs, runs = fake_results
-    out = tmp_path / "results.json"
-    argv = [
-        *("--config", "V80"),
-        *("--programs", str(programs)),
-        *("--runs", str(runs)),
-        *("--out", str(out)),
-    ]
-    assert fpga.collect_main(argv) == 0
-    # The shape of benchmarks/*.json: {version: {model: {config: [entry, ...]}}}.
-    data = json.loads(out.read_text())
-    assert list(data) == [benchmark_version()]
-    assert set(data[benchmark_version()]) == {"m", "multi"}
-
-
-def test_parse_reads_card_results_with_a_null_latency(fake_results, tmp_path):
-    """A run that failed leaves a null latency, which must not cost `plot` and
-    `report` the rest of the file."""
-    programs, runs = fake_results
-    out = tmp_path / "results.json"
-    out.write_text(json.dumps(fpga.collect(programs, runs, "V80", VERSION)))
+    # `report` and the website read it, under its own config.
     records = parse_records_from_json(out)
-    # Every Ok entry: ok, contiguousfail, spacedfail.
-    assert len(records) == 3
-    assert {record["config"] for record in records} == {V80_FPGA}
-    assert sum(record["latency_spaced"] is None for record in records) == 1
-    assert sum(record["latency_contiguous"] is None for record in records) == 1
+    assert records and {record["config"] for record in records} == {V80_FPGA}
 
 
-def test_compile_then_collect_without_a_card(tmp_path, hw_config):
-    """The pieces fit: every compiled size becomes an entry a run error can fill."""
-    out = tmp_path / "programs"
-    assert fpga.compile_main(_compile_argv(hw_config, out) + _skip_all_but("slp")) == 0
+def test_benchmark_exit_codes(card, tmp_path, monkeypatch):
+    argv = _all_but("slp")
+    out = tmp_path / "out.json"
 
-    runs = tmp_path / "runs"
-    runs.mkdir()
-    for model, size in _listed(out):
-        name = f"{model}-{size}"
-        if (out / f"{name}.vollo").exists():
-            (runs / f"{name}.0.contiguous.run-error").write_text("no card")
+    # A run that failed, even one of two.
+    card._run = lambda program, index, kind: (
+        {"RunError": "x"} if kind == "spaced" else _output()
+    )
+    assert _benchmark(out, *argv) == 1
+    # Records with a null latency don't cost `parse` the file.
+    assert any(r["latency_spaced"] is None for r in parse_records_from_json(out))
 
-    data = fpga.collect(out, runs, "V80", VERSION)
-    entries = data[VERSION]["slp"][V80_FPGA]
+    # Refuses to overwrite a result.
+    assert _benchmark(out, *argv) == fpga.SETUP_ERROR
+
+    # Nothing compiled.
+    monkeypatch.setattr(vm, "compile_instance", lambda built, config: 1 / 0)
+    out = tmp_path / "none.json"
+    assert _benchmark(out, *argv) == 2
+
+
+def test_benchmark_rejects_a_skip_naming_nothing(card, tmp_path, capsys):
+    out = tmp_path / "out.json"
+    assert _benchmark(out, "--skip", "slp-nope") == fpga.SETUP_ERROR
+    assert "slp-nope" in capsys.readouterr().err
+    assert not out.exists() and card.runs == []
+
+
+def _zoo(monkeypatch, *args: str) -> int:
+    monkeypatch.setattr(sys, "argv", ["zoo", *args])
+    return zoo.main()
+
+
+def test_zoo_fpga_prints_a_markdown_table(card, capsys, monkeypatch):
+    assert _zoo(monkeypatch, "slp", "--fpga", "--markdown") == 0
+    out = capsys.readouterr().out
+    table = [line for line in out.splitlines() if line.startswith("|")]
+    header, _, *rows = table
+    assert "latency (us)" in header and "compute latency" not in header
+    assert len(rows) == len(card.runs) // 2
+    assert V80_FPGA in out and "measured on a card" in out
+
+
+def test_zoo_fpga_json(card, capsys, monkeypatch):
+    assert _zoo(monkeypatch, "slp", "--fpga", "-j") == 0
+    (entries,) = json.loads(capsys.readouterr().out).values()
     assert len(entries) == len(_slp_sizes())
-    assert {"RunError": "no card"} in entries
-    json.dumps(data)
+
+
+def test_benchmark_skip_needs_fpga(tmp_path):
+    with pytest.raises(SystemExit):
+        benchmark.main(["--json_output", str(tmp_path / "out.json"), "--skip", "slp"])

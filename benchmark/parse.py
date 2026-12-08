@@ -3,7 +3,7 @@ from pathlib import Path
 
 from beartype import beartype
 
-# Appended to the zoo config's name so `plot` and `report` keep them apart from
+# Appended to the zoo config's name so `report` and the website keep them apart from
 # the VM's (`V80-VM` vs `V80-FPGA`).
 VM_SUFFIX = "-VM"
 FPGA_SUFFIX = "-FPGA"

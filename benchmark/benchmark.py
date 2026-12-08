@@ -6,6 +6,7 @@ from itertools import product
 from pathlib import Path
 
 from beartype import beartype
+from beartype.typing import Optional, Sequence
 from tqdm import tqdm
 
 from benchmark.version import benchmark_version, describe_version
@@ -18,7 +19,7 @@ from vollo_model_zoo.vm import (
 
 
 @beartype
-def main() -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     """
     Entry point: `python -m benchmark.benchmark`.
     """
@@ -32,13 +33,43 @@ def main() -> int:
     parser.add_argument(
         "--json_output",
         type=Path,
-        default=json_default_output,
-        help=f"JSON output file (default: {json_default_output})",
+        default=None,
+        help=f"JSON output file (default: {json_default_output}; with --fpga,"
+        " ./vollo_<version>_<config>-FPGA.json)",
     )
 
-    args = parser.parse_args()
+    parser.add_argument(
+        "--fpga",
+        action="store_true",
+        help="Run on a Vollo card instead of the VM, with the compiler of the "
+        "sourced SDK ($VOLLO_SDK)",
+    )
+    parser.add_argument(
+        "--skip",
+        action="append",
+        default=[],
+        help="With --fpga, a <model> or <model>-<size> to leave out (repeatable)",
+    )
 
-    return run_benchmark(args.json_output, version)
+    # Imported here to keep the VM's benchmark free of the card's code.
+    from vollo_model_zoo import fpga
+
+    fpga.add_card_arguments(parser)
+
+    args = parser.parse_args(argv)
+
+    if args.fpga:
+        unknown = fpga.unknown_skips(args.skip)
+        if unknown:
+            message = f"error: --skip names no model or size: {', '.join(unknown)}"
+            print(message, file=sys.stderr)
+            return fpga.SETUP_ERROR
+        argv = sys.argv[1:] if argv is None else list(argv)
+        return fpga.run_benchmark(args, version, ["benchmark.benchmark", *argv])
+    if args.skip:
+        parser.error("--skip needs --fpga")
+
+    return run_benchmark(args.json_output or Path(json_default_output), version)
 
 
 @beartype
