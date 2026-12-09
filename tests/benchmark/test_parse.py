@@ -20,3 +20,23 @@ def test_float_meta_is_rounded(tmp_path):
     [record] = parse.parse_records_from_json(path)
 
     assert record["meta"] == "dim=448, expand_k=0.857, ratio=0.75, fp32=True"
+
+
+def test_results_are_read_by_where_they_ran(tmp_path):
+    """Older files list the VM's results directly; newer ones nest them by kind."""
+    ok = dict(
+        latency_spaced=dict(microseconds=1.0),
+        latency_contiguous=None,  # a card run that failed
+        param_count=1,
+        meta={},
+    )
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text(json.dumps({"1.0.0": {"abc": {"V80": [{"Ok": ok}]}}}))
+    new.write_text(json.dumps({"1.0.0": {"abc": {"V80": {parse.HW: [{"Ok": ok}]}}}}))
+
+    [vm] = parse.parse_records_from_json(old)
+    [hw] = parse.parse_records_from_json(new)
+
+    assert (vm["config"], vm["kind"]) == ("V80", parse.VM)
+    assert (hw["config"], hw["kind"]) == ("V80", parse.HW)
+    assert hw["latency_contiguous"] is None

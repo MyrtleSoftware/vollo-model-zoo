@@ -40,7 +40,7 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
-  fpga.py        `zoo --fpga` / `benchmark --fpga`: the zoo on a Vollo card
+  fpga.py        the zoo on a Vollo card, for `zoo --fpga` / `benchmark --fpga`
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
@@ -128,18 +128,22 @@ uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vol
 
 ## Running on an FPGA
 
-With a sourced SDK (`source $VOLLO_SDK/setup.sh`) and a card:
+With an SDK and a card, passing `--sdk <dir>` (or with `$VOLLO_SDK` set by
+sourcing the SDK's `setup.sh`, which supports bash and zsh only):
 
 ```fish
-uv run zoo mlp --fpga                                         # `zoo mlp`, with the card's latencies
-uv run --group benchmarks python -m benchmark.benchmark --fpga  # every model on the card, one JSON
+uv run zoo mlp --fpga --sdk <sdk>                                           # `zoo mlp`, with the card's latencies
+uv run --group benchmarks python -m benchmark.benchmark --fpga --sdk <sdk>  # every model on the card, one JSON
 ```
 
-Everything is `vollo_model_zoo/fpga.py`, using public SDK features only:
+The card side is `vollo_model_zoo/fpga.py`, using public SDK features only:
 `vollo-tool read-hw-config`, and `vollo-example` built from `$VOLLO_SDK/example`
 (cached per SDK version). Card options (`--device`, `--config`, `--example`,
 ...) are in `--help`.
 
+- `fpga.source_sdk` sets `VOLLO_SDK` and puts the SDK's `lib/` on
+  `LD_LIBRARY_PATH` (`vollo-example` links it, without an rpath), for the
+  command and what it runs.
 - Unless the installed compiler is the SDK's, `--fpga` re-runs the command
   (`fpga.use_sdk_compiler`) under `uv run --with` the SDK's wheels, so the
   project's venv and `uv.lock` keep the locked ones. The zoo's own requirements
@@ -150,17 +154,17 @@ Everything is `vollo_model_zoo/fpga.py`, using public SDK features only:
   (`vm.in_sweep`, against the card's features).
 - `fpga.py` saves programs, which the VM path never does: it saves each size
   (`vm.compile_instance`) and runs it twice, contiguous and spaced.
-- Results are `benchmark/data/*.json`-shaped under `<config>-FPGA`
-  (`benchmark/parse.py`'s `FPGA_SUFFIX`), as card latencies include
-  host<->accelerator IO. VM results are stored under the plain name (`V80`) and
-  labelled `-VM` (`VM_SUFFIX`) only when `parse` reads them, so past files stay
-  one series. `Ok` adds `hardware` (both runs' stats); a run that failed has a
-  `null` latency and `{"RunError": msg}` there. Entries may also be
-  `{"CompileError": msg}`, `{"RunError": msg}` (both runs failed) or
-  `{"Skipped": reason}` (after a run timed out, nothing else runs).
+- A benchmark file nests each config's results by where they ran,
+  `{config: {"vm": [...], "hw": [...]}}` (`benchmark/parse.py`'s `VM`, `HW`), as
+  card latencies include host<->accelerator IO. Older files list the VM's
+  directly, which `parse` reads as `"vm"`. `Ok` adds `hardware` (both runs'
+  stats); a run that failed has a `null` latency and `{"RunError": msg}` there.
+  Entries may also be `{"CompileError": msg}`, `{"RunError": msg}` (both runs
+  failed) or `{"Skipped": reason}` (a size for several boards, or after a run
+  timed out, when nothing else runs).
 - `benchmark --fpga` exits `0` no run failed, `1` a `RunError` in the JSON, `2`
-  nothing compiled, `64` setup error; `--skip <model>|<model>-<size>` excludes
-  (a typo is a setup error). It writes the card's hw config next to the JSON.
+  nothing ran on the card, `64` setup error. It writes the JSON after each
+  model, and the card's hw config next to it.
 
 ## Writing a model for Vollo
 

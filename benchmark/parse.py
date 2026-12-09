@@ -3,10 +3,9 @@ from pathlib import Path
 
 from beartype import beartype
 
-# Appended to the zoo config's name so `report` and the website keep them apart from
-# the VM's (`V80-VM` vs `V80-FPGA`).
-VM_SUFFIX = "-VM"
-FPGA_SUFFIX = "-FPGA"
+# Where a config's results ran: `{config: {VM: [...], HW: [...]}}`.
+VM = "vm"
+HW = "hw"
 
 
 @beartype
@@ -19,7 +18,7 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
         with open(json_file, "r") as f:
             data = json.load(f)
 
-        for version, model, config, res in _iter_results(data):
+        for version, model, config, kind, res in _iter_results(data):
             if "Ok" not in res:
                 continue
 
@@ -31,6 +30,7 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
                     "version": version,
                     "model": model,
                     "config": config,
+                    "kind": kind,
                     "latency_spaced": _microseconds(ok, "latency_spaced"),
                     "latency_contiguous": _microseconds(ok, "latency_contiguous"),
                     "param_count": ok["param_count"],
@@ -69,9 +69,8 @@ def _iter_results(data: dict):
     for version, models in data.items():
         for model, configs in models.items():
             for config, results in configs.items():
-                # VM results are stored under the plain name, as in every past
-                # benchmark file; the suffix is added only on reading.
-                if not config.endswith(FPGA_SUFFIX):
-                    config += VM_SUFFIX
-                for res in results:
-                    yield version, model, config, res
+                # Older files list the VM's results directly.
+                kinds = {VM: results} if isinstance(results, list) else results
+                for kind, entries in kinds.items():
+                    for res in entries:
+                        yield version, model, config, kind, res

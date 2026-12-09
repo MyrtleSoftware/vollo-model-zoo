@@ -17,17 +17,10 @@ import pytest
 import vollo_compiler as vc
 
 from benchmark import benchmark
-from benchmark.parse import FPGA_SUFFIX as PARSE_FPGA_SUFFIX
-from benchmark.parse import parse_records_from_json
+from benchmark.parse import HW, parse_records_from_json
 from vollo_model_zoo import catalog, fpga, vm, zoo
 
-V80_FPGA = "V80" + fpga.FPGA_SUFFIX
 HW_CONFIG = vm.CONFIGS["V80"]
-
-
-def test_parse_reads_the_suffix_fpga_writes():
-    # Two copies, as `benchmark/` can't import the zoo (see `fpga.FPGA_SUFFIX`).
-    assert fpga.FPGA_SUFFIX == PARSE_FPGA_SUFFIX
 
 
 def _output(mean=1.5, median=1.4, p99=3.0) -> dict:
@@ -55,9 +48,16 @@ def _slp_sizes() -> list[str]:
     return list(catalog.named_sizes("slp"))
 
 
-def _results(model="slp", card=None, skips=()) -> list[dict]:
+def _results(model="slp", card=None) -> list[dict]:
     card = card or FakeCard()
-    return list(fpga.get_results(model, "V80", HW_CONFIG, card, skips))
+    return list(fpga.get_results(model, "V80", HW_CONFIG, card))
+
+
+def _first_size_only(monkeypatch):
+    named_sizes = catalog.named_sizes
+    monkeypatch.setattr(
+        catalog, "named_sizes", lambda model: dict(list(named_sizes(model).items())[:1])
+    )
 
 
 def _executable(path: Path, script: str) -> Path:
@@ -127,8 +127,25 @@ def test_read_hw_config_failing_is_a_setup_error(tmp_path, monkeypatch):
     with pytest.raises(fpga.SetupError, match="device 0"):
         fpga.read_hw_config("0")
     monkeypatch.delenv("VOLLO_SDK")
-    with pytest.raises(fpga.SetupError, match="VOLLO_SDK"):
+    with pytest.raises(fpga.SetupError, match="--sdk"):
         fpga.read_hw_config("0")
+
+
+def test_source_sdk_sets_up_what_sourcing_would(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOLLO_SDK", "/elsewhere")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/lib")
+
+    # `--sdk` wins over `$VOLLO_SDK`; a re-run's second call changes nothing.
+    fpga.source_sdk(tmp_path)
+    fpga.source_sdk(None)
+
+    sdk = tmp_path.resolve()
+    assert os.environ["VOLLO_SDK"] == str(sdk)
+    assert os.environ["LD_LIBRARY_PATH"] == f"{sdk}/lib:/usr/lib"
+
+    monkeypatch.delenv("VOLLO_SDK")
+    with pytest.raises(fpga.SetupError, match="--sdk"):
+        fpga.source_sdk(None)
 
 
 # Running with the SDK's compiler
@@ -271,7 +288,7 @@ def test_results_of_every_size(capsys):
     compiled = [entry["Ok"] for entry in results if "Ok" in entry]
     assert compiled, "slp should fit a V80"
     for ok, (name, _, _) in zip(compiled, card.runs[::2]):
-        assert ok["config"] == V80_FPGA
+        assert ok["config"] == "V80"
         assert ok["param_count"] > 0 and ok["cycle_count"] > 0
         # Each latency is its run's mean, as a float.
         assert ok["latency_spaced"] == {"microseconds": 3.0}
@@ -367,10 +384,13 @@ def test_a_bug_building_a_size_is_not_a_compile_error(error, monkeypatch):
         _results()
 
 
-def test_skips_a_size():
-    first, *rest = _slp_sizes()
-    assert len(_results(skips=[f"slp-{first}"])) == len(rest)
-    assert _results(skips=["slp"]) == []
+def test_skips_a_size_for_several_boards(monkeypatch):
+    """Compiled for one board's cores, it would measure something else."""
+    build = catalog.build
+    monkeypatch.setattr(catalog, "build", lambda *args: {**build(*args), "boards": 4})
+    card = FakeCard()
+    assert _results(card=card) == [{"Skipped": "needs 4 boards"}] * len(_slp_sizes())
+    assert card.runs == []
 
 
 def test_sweeps_on_the_cards_hw_config(monkeypatch):
@@ -386,10 +406,10 @@ def test_sweeps_on_the_cards_hw_config(monkeypatch):
     assert asked and all(config is HW_CONFIG for config in asked)
 
 
-def test_a_multi_model_size_has_an_entry_per_model():
-    _, *rest = catalog.named_sizes("rnnt")
+def test_a_multi_model_size_has_an_entry_per_model(monkeypatch):
+    _first_size_only(monkeypatch)
     card = FakeCard()
-    results = _results("rnnt", card, skips=[f"rnnt-{size}" for size in rest])
+    results = _results("rnnt", card)
     assert len(results) > 1
     assert [entry["Ok"]["hardware"]["model_index"] for entry in results] == list(
         range(len(results))
@@ -440,13 +460,10 @@ def test_compile_instance_rejects_several_boards():
 def card(monkeypatch):
     """`zoo --fpga` / `benchmark --fpga` find a V80 with this card."""
     card = FakeCard()
-    monkeypatch.setattr(fpga, "use_sdk_compiler", lambda rerun: None)
-    monkeypatch.setattr(fpga, "_setup", lambda args: ("V80", HW_CONFIG, card))
+    monkeypatch.setattr(fpga, "setup", lambda args, rerun: ("V80", HW_CONFIG, card))
+    # `benchmark --fpga` runs only `slp`, to keep it quick.
+    monkeypatch.setattr(catalog, "models", lambda: ["slp"])
     return card
-
-
-def _all_but(model: str) -> list[str]:
-    return [arg for m in catalog.models() if m != model for arg in ("--skip", m)]
 
 
 def _benchmark(out, *args: str) -> int:
@@ -455,45 +472,75 @@ def _benchmark(out, *args: str) -> int:
 
 def test_benchmark_writes_the_results_json(card, tmp_path, monkeypatch):
     out = tmp_path / "results.json"
-    assert _benchmark(out, *_all_but("slp")) == 0
+    assert _benchmark(out) == 0
 
     (data,) = json.loads(out.read_text()).values()
     assert list(data) == ["slp"]
-    assert list(data["slp"]) == [V80_FPGA]
-    assert len(data["slp"][V80_FPGA]) == len(_slp_sizes())
+    assert list(data["slp"]) == ["V80"]
+    assert list(data["slp"]["V80"]) == [HW]
+    assert len(data["slp"]["V80"][HW]) == len(_slp_sizes())
     assert vc.Config.load(str(tmp_path / "results.hw_config.json")) == HW_CONFIG
 
-    # `report` and the website read it, under its own config.
+    # `report` and the website read it as the card's.
     records = parse_records_from_json(out)
-    assert records and {record["config"] for record in records} == {V80_FPGA}
+    assert records and {(r["config"], r["kind"]) for r in records} == {("V80", HW)}
+
+
+def test_benchmark_keeps_each_model_written_before_a_crash(card, tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "models", lambda: ["slp", "mlp"])
+    get_results = fpga.get_results
+
+    def crash_on_mlp(model, *args):
+        if model == "mlp":
+            raise KeyboardInterrupt
+        return get_results(model, *args)
+
+    monkeypatch.setattr(fpga, "get_results", crash_on_mlp)
+    out = tmp_path / "results.json"
+    with pytest.raises(KeyboardInterrupt):
+        _benchmark(out)
+    (data,) = json.loads(out.read_text()).values()
+    assert list(data) == ["slp"]
+
+
+def test_benchmark_crashing_on_the_first_model_leaves_no_file(
+    card, tmp_path, monkeypatch
+):
+    def crash(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fpga, "get_results", crash)
+    out = tmp_path / "results.json"
+    with pytest.raises(KeyboardInterrupt):
+        _benchmark(out)
+    assert not out.exists()
 
 
 def test_benchmark_exit_codes(card, tmp_path, monkeypatch):
-    argv = _all_but("slp")
     out = tmp_path / "out.json"
 
     # A run that failed, even one of two.
     card._run = lambda program, index, kind: (
         {"RunError": "x"} if kind == "spaced" else _output()
     )
-    assert _benchmark(out, *argv) == 1
+    assert _benchmark(out) == 1
     # Records with a null latency don't cost `parse` the file.
     assert any(r["latency_spaced"] is None for r in parse_records_from_json(out))
 
     # Refuses to overwrite a result.
-    assert _benchmark(out, *argv) == fpga.SETUP_ERROR
+    assert _benchmark(out) == fpga.SETUP_ERROR
 
     # Nothing compiled.
     monkeypatch.setattr(vm, "compile_instance", lambda built, config: 1 / 0)
     out = tmp_path / "none.json"
-    assert _benchmark(out, *argv) == 2
+    assert _benchmark(out) == 2
 
 
-def test_benchmark_rejects_a_skip_naming_nothing(card, tmp_path, capsys):
-    out = tmp_path / "out.json"
-    assert _benchmark(out, "--skip", "slp-nope") == fpga.SETUP_ERROR
-    assert "slp-nope" in capsys.readouterr().err
-    assert not out.exists() and card.runs == []
+def test_benchmark_with_every_size_skipped_ran_nothing(card, tmp_path, monkeypatch):
+    build = catalog.build
+    monkeypatch.setattr(catalog, "build", lambda *args: {**build(*args), "boards": 4})
+    assert _benchmark(tmp_path / "out.json") == 2
+    assert card.runs == []
 
 
 def _zoo(monkeypatch, *args: str) -> int:
@@ -508,15 +555,10 @@ def test_zoo_fpga_prints_a_markdown_table(card, capsys, monkeypatch):
     header, _, *rows = table
     assert "latency (us)" in header and "compute latency" not in header
     assert len(rows) == len(card.runs) // 2
-    assert V80_FPGA in out and "measured on a card" in out
+    assert "on a V80 card" in out and "measured on a card" in out
 
 
 def test_zoo_fpga_json(card, capsys, monkeypatch):
     assert _zoo(monkeypatch, "slp", "--fpga", "-j") == 0
     (entries,) = json.loads(capsys.readouterr().out).values()
     assert len(entries) == len(_slp_sizes())
-
-
-def test_benchmark_skip_needs_fpga(tmp_path):
-    with pytest.raises(SystemExit):
-        benchmark.main(["--json_output", str(tmp_path / "out.json"), "--skip", "slp"])

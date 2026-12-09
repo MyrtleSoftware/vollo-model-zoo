@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from beartype import beartype
 from tabulate import tabulate
 
-from vollo_model_zoo import catalog, vm
+from vollo_model_zoo import catalog, fpga, vm
 from vollo_model_zoo.vm import (
     CONFIGS,
     DEFAULT_CONFIG,
@@ -80,11 +80,8 @@ def main() -> int:
         "--fpga",
         action="store_true",
         help="Run on a Vollo card instead of the VM, with the compiler of the "
-        "sourced SDK ($VOLLO_SDK)",
+        "SDK (--sdk)",
     )
-
-    # Imported here, as `fpga` imports this module.
-    from vollo_model_zoo import fpga
 
     fpga.add_card_arguments(parser, config=False)
 
@@ -96,7 +93,7 @@ def main() -> int:
 
     if args.fpga:
         rerun = ["vollo_model_zoo.zoo", *sys.argv[1:]]
-        return fpga.run_model(args.model, args, args.json, args.markdown, rerun)
+        return run_on_card(args.model, args, rerun)
     config = args.config if args.config is not None else DEFAULT_CONFIG
     return run_model(args.model, config, args.json, args.markdown)
 
@@ -135,6 +132,33 @@ def run_model(model: str, config: str, use_json: bool, markdown: bool = False) -
         latency="compute latency (us)",
         note="Note: These latencies are from a (near cycle-accurate) software model but without IO (non-negligible for some models)",
         markdown=markdown,
+    )
+    return 0
+
+
+@beartype
+def run_on_card(model: str, args: argparse.Namespace, rerun: list[str]) -> int:
+    """
+    `zoo <model> --fpga`: `run_model`'s output, with the card's latencies.
+    """
+    try:
+        config, hw_config, card = fpga.setup(args, rerun)
+    except fpga.SetupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return fpga.SETUP_ERROR
+    results = fpga.get_results(model, config, hw_config, card)
+
+    if args.json:
+        print(json.dumps({model: list(results)}))
+        return 0
+
+    print_table(
+        results,
+        title=f"Card results for model '{model}' on a {config} card:",
+        latency="latency (us)",
+        note="Note: These latencies are measured on a card, so they include "
+        "host<->accelerator IO",
+        markdown=args.markdown,
     )
     return 0
 
