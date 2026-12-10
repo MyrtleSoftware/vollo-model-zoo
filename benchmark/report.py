@@ -4,8 +4,9 @@ from itertools import groupby
 from pathlib import Path
 
 from beartype import beartype
+from beartype.typing import Optional
 
-from benchmark.parse import parse_records_from_json
+from benchmark.parse import HW, parse_records_from_json
 from benchmark.version import describe_version
 
 
@@ -55,7 +56,7 @@ def _generate_report(input: Path, output: Path) -> int:
     )
 
     def key_func(x):
-        return (x["config"], x["model"])
+        return (x["config"], x["kind"], x["model"])
 
     records.sort(key=key_func, reverse=True)
 
@@ -69,19 +70,34 @@ def _generate_report(input: Path, output: Path) -> int:
         write("")
         write("Compute latency for an approximately 1-million parameter model.")
         write("")
-        write(
-            "Note: These latencies are from a (near cycle-accurate) software "
-            "model but without IO (non-negligible for some models)"
-        )
+        on_card = [x["kind"] == HW for x in records]
+        if all(on_card):
+            write(
+                "Note: These latencies are measured on a card, so they include "
+                "host<->accelerator IO"
+            )
+        else:
+            write(
+                "Note: These latencies are from a (near cycle-accurate) software "
+                "model but without IO (non-negligible for some models)"
+            )
+            if any(on_card):
+                write("")
+                write(
+                    "Except the configurations on a card: those latencies "
+                    "are measured on a card, so they include host<->accelerator IO"
+                )
         write("")
         write(
             f"Every size of every model, over every version benchmarked, is "
             f"plotted on the [benchmark website]({WEBSITE})."
         )
 
-        for config, config_group in groupby(records, key=lambda x: x["config"]):
+        for (config, kind), config_group in groupby(
+            records, key=lambda x: (x["config"], x["kind"])
+        ):
             write("")
-            write(f"## Configuration: {config}")
+            write(f"## Configuration: {config}{' (card)' if kind == HW else ''}")
             write("")
             write("| Model | Latency (us) | Latency contiguous (us)  | Metadata |")
             write("| ----- | ------------ | ------------------------ | -------- |")
@@ -90,13 +106,19 @@ def _generate_report(input: Path, output: Path) -> int:
                 # The one closest to 1-mil parameters
                 chosen = min(group, key=lambda x: abs(x["param_count"] - 1_000_000))
 
-                l1 = chosen["latency_spaced"]
-                l2 = chosen["latency_contiguous"]
+                # A card result's latency is None where its run failed.
+                l1 = _latency(chosen["latency_spaced"])
+                l2 = _latency(chosen["latency_contiguous"])
                 mt = chosen["meta"]
 
-                print(f"| {model} | {l1:.2f} | {l2:.2f} | {mt} |", file=f)
+                print(f"| {model} | {l1} | {l2} | {mt} |", file=f)
 
     return 0
+
+
+@beartype
+def _latency(microseconds: Optional[float]) -> str:
+    return "-" if microseconds is None else f"{microseconds:.2f}"
 
 
 if __name__ == "__main__":

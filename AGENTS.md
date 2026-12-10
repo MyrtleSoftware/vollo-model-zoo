@@ -40,6 +40,7 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
+  fpga.py        the zoo on a Vollo card, for `zoo --fpga` / `benchmark --fpga`
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
@@ -52,6 +53,8 @@ tests/
     test_<model>.py  a model against its reference implementation
   benchmark/         the benchmark tooling
   test_catalog.py    the model file contract
+  test_fpga.py       `fpga.py` without a card: config detection, results from
+                     fake `vollo-example` runs, `zoo --fpga` and `benchmark --fpga`
 ```
 
 ## The harness
@@ -80,7 +83,13 @@ tests/
   shares doesn't tell the lines apart, and neither does a value derived from the
   config (a head-partition count), since a plot covers one config.
 - Tools outside the repo use `catalog.listing()` and `catalog.build()`; keep
-  their signatures.
+  their signatures. `build`'s `config` is a zoo config's name or a
+  `vollo_compiler.Config`; `fpga.py` passes the card's hw config, so a size is
+  shaped for the cores it is compiled for.
+- `vm.runs_on` and `vm.in_sweep` (whether a size is swept: `runs_on` allows it
+  and it isn't `_experimental` unless `sweep_experimental` is set) take a zoo
+  config's name or a `vc.Config`; `fpga.py` checks them against a card's hw
+  config.
 - Tests import a hyphenated model file with `importlib.import_module`.
 
 ## Running against a different Vollo SDK
@@ -116,6 +125,46 @@ uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vol
   The last line confirms which compiler you measured.
 - Without the `==<version>` pin, uv prefers the newest release on PyPI to the
   wheels in `--find-links`.
+
+## Running on an FPGA
+
+With an SDK and a card, passing `--sdk <dir>` (or with `$VOLLO_SDK` set by
+sourcing the SDK's `setup.sh`, which supports bash and zsh only):
+
+```fish
+uv run zoo mlp --fpga --sdk <sdk>                                           # `zoo mlp`, with the card's latencies
+uv run --group benchmarks python -m benchmark.benchmark --fpga --sdk <sdk>  # every model on the card, one JSON
+```
+
+The card side is `vollo_model_zoo/fpga.py`, using public SDK features only:
+`vollo-tool read-hw-config`, and `vollo-example` built from `$VOLLO_SDK/example`
+(cached per SDK version). Card options (`--device`, `--config`, `--example`,
+...) are in `--help`.
+
+- `fpga.source_sdk` sets `VOLLO_SDK` and puts the SDK's `lib/` on
+  `LD_LIBRARY_PATH` (`vollo-example` links it, without an rpath), for the
+  command and what it runs.
+- Unless the installed compiler is the SDK's, `--fpga` re-runs the command
+  (`fpga.use_sdk_compiler`) under `uv run --with` the SDK's wheels, so the
+  project's venv and `uv.lock` keep the locked ones. The zoo's own requirements
+  go along, so uv refuses an SDK below the floors in `pyproject.toml`.
+- The zoo config is detected from the card's hw config (`fpga.detect_config`),
+  never guessed: no match, or several, is a setup error resolved by `--config`.
+  Sizes are compiled for the card's hw config and swept as on the VM
+  (`vm.in_sweep`, against the card's features).
+- `fpga.py` saves programs, which the VM path never does: it saves each size
+  (`vm.compile_instance`) and runs it twice, contiguous and spaced.
+- A benchmark file nests each config's results by where they ran,
+  `{config: {"vm": [...], "hw": [...]}}` (`benchmark/parse.py`'s `VM`, `HW`), as
+  card latencies include host<->accelerator IO. Older files list the VM's
+  directly, which `parse` reads as `"vm"`. `Ok` adds `hardware` (both runs'
+  stats); a run that failed has a `null` latency and `{"RunError": msg}` there.
+  Entries may also be `{"CompileError": msg}`, `{"RunError": msg}` (both runs
+  failed) or `{"Skipped": reason}` (a size for several boards, or after a run
+  timed out, when nothing else runs).
+- `benchmark --fpga` exits `0` no run failed, `1` a `RunError` in the JSON, `2`
+  nothing ran on the card, `64` setup error. It writes the JSON after each
+  model, and the card's hw config next to it.
 
 ## Writing a model for Vollo
 

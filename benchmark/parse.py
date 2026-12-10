@@ -3,6 +3,10 @@ from pathlib import Path
 
 from beartype import beartype
 
+# Where a config's results ran: `{config: {VM: [...], HW: [...]}}`.
+VM = "vm"
+HW = "hw"
+
 
 @beartype
 def parse_records_from_json(json_file: str | Path) -> list[dict]:
@@ -14,7 +18,7 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
         with open(json_file, "r") as f:
             data = json.load(f)
 
-        for version, model, config, res in _iter_results(data):
+        for version, model, config, kind, res in _iter_results(data):
             if "Ok" not in res:
                 continue
 
@@ -26,8 +30,9 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
                     "version": version,
                     "model": model,
                     "config": config,
-                    "latency_spaced": ok["latency_spaced"]["microseconds"],
-                    "latency_contiguous": ok["latency_contiguous"]["microseconds"],
+                    "kind": kind,
+                    "latency_spaced": _microseconds(ok, "latency_spaced"),
+                    "latency_contiguous": _microseconds(ok, "latency_contiguous"),
                     "param_count": ok["param_count"],
                     "meta": meta_str,
                 }
@@ -47,6 +52,16 @@ def _fmt(value) -> str:
 
 
 @beartype
+def _microseconds(ok: dict, key: str) -> float | None:
+    """
+    A latency of an `Ok` entry, or None where it is null: a card result
+    (`fpga.py`) whose run of that kind failed or was skipped.
+    """
+    latency = ok.get(key)
+    return None if latency is None else latency["microseconds"]
+
+
+@beartype
 def _iter_results(data: dict):
     """
     Generator to flatten the nested benchmark JSON structure.
@@ -54,5 +69,8 @@ def _iter_results(data: dict):
     for version, models in data.items():
         for model, configs in models.items():
             for config, results in configs.items():
-                for res in results:
-                    yield version, model, config, res
+                # Older files list the VM's results directly.
+                kinds = {VM: results} if isinstance(results, list) else results
+                for kind, entries in kinds.items():
+                    for res in entries:
+                        yield version, model, config, kind, res
