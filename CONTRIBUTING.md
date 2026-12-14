@@ -145,6 +145,26 @@ If you need to compile against a different SDK (an unreleased build, or an
 older release), point uv at a directory of wheels rather than editing the
 dependency; see the recipes in [AGENTS.md](./AGENTS.md).
 
+## Running on a Vollo card
+
+To measure on a card instead of the VM, install the SDK's compiler once, from
+bash or zsh:
+
+```bash
+uv sync --group benchmarks
+source <sdk>/setup.sh
+uv pip install $VOLLO_SDK/python/*.whl
+```
+
+then run with `--no-sync`, so uv keeps the SDK's compiler:
+
+```bash
+uv run --no-sync zoo mlp --fpga
+uv run --no-sync python -m benchmark.benchmark --fpga
+```
+
+See the [README](./README.md#other-utilities) for more.
+
 ## Versioning
 
 The [benchmarks](./benchmark/README.md) are re-measured by a weekly workflow,

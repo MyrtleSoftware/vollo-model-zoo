@@ -4,7 +4,7 @@ from pathlib import Path
 from beartype import beartype
 from packaging.version import parse as parse_version
 
-from benchmark.version import (
+from vollo_model_zoo.version import (
     benchmark_version,
     describe_version,
     split_benchmark_version,
@@ -52,7 +52,7 @@ def test_installed_zoo_version_matches_pyproject():
     has to be `pyproject.toml`'s or a bump there would not start a new file. A
     failure here is usually a stale venv.
     """
-    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
 
     with open(pyproject, "rb") as f:
         expected = tomllib.load(f)["project"]["version"]

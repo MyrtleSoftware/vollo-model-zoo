@@ -17,6 +17,11 @@ from beartype.typing import Optional
 
 _ZOO_TAG = "zoo"
 
+# Where a config's results ran, in a benchmark file:
+# `{version: {model: {config: {VM: [...], HW: [...]}}}}`.
+VM = "vm"
+HW = "hw"
+
 UNKNOWN = "unknown"
 
 
