@@ -17,7 +17,7 @@ from beartype import beartype
 from packaging.version import parse as parse_version
 
 from benchmark.parse import parse_records_from_json
-from benchmark.version import describe_version
+from vollo_model_zoo.version import VM, describe_version
 
 _PAGE = Path(__file__).parent / "site"
 # The plotly.js that the Python package ships, so `uv.lock` pins the page's
@@ -40,7 +40,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    records = [r for f in args.inputs for r in parse_records_from_json(f)]
+    # The VM's only: the page can't yet tell card results apart.
+    records = [
+        r for f in args.inputs for r in parse_records_from_json(f) if r["kind"] == VM
+    ]
     if not records:
         print("No valid benchmark results found.")
         return 1

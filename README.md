@@ -887,6 +887,25 @@ hence the `--group benchmarks`:
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
+- To run the zoo on a Vollo card, install an extracted Vollo SDK's compiler
+  into the zoo's environment once, from bash or zsh (which `setup.sh` needs):
+
+  ```bash
+  uv sync --group benchmarks
+  source <sdk>/setup.sh
+  uv pip install $VOLLO_SDK/python/*.whl
+  ```
+
+  then run with `--no-sync`, which keeps the SDK's compiler installed:
+
+  ```bash
+  uv run --no-sync zoo mlp --fpga                        # like `zoo mlp`, with the card's latencies
+  uv run --no-sync python -m benchmark.benchmark --fpga  # every model on the card
+  ```
+
+  Both detect the card's config, and refuse to run with any compiler but the
+  SDK's.
+
 - To generate a markdown report from a benchmark JSON file run:
 
   ```fish

@@ -40,6 +40,8 @@ vollo_model_zoo/
   vm.py          the compile-and-measure harness, and the configs
   catalog.py     reads each model's SIZES from source; builds one size
   zoo.py         the `zoo` command
+  fpga.py        the zoo on a Vollo card, for `zoo --fpga` / `benchmark --fpga`
+  version.py     a benchmark run's identity: SDK and zoo versions
 benchmark/
   *.py           what the weekly workflow generates data/ with; not installed,
                  run as `python -m benchmark.<module>`
@@ -52,6 +54,8 @@ tests/
     test_<model>.py  a model against its reference implementation
   benchmark/         the benchmark tooling
   test_catalog.py    the model file contract
+  test_fpga.py       `fpga.py` without a card: config detection, results from
+                     fake `vollo-example` runs, `zoo --fpga` and `benchmark --fpga`
 ```
 
 ## The harness
@@ -104,9 +108,7 @@ Either holds `python/` (the wheels), `CHANGELOG.md` and `docs/mdbook/src/`
 ```fish
 set -x SDK ~/vollo-sdk-release/vollo-sdk-<version>
 
-uv pip install --find-links $SDK/python \
-  --reinstall-package vollo-compiler --reinstall-package vollo-torch \
-  vollo-compiler==<version> vollo-torch==<version>
+uv pip install $SDK/python/*.whl
 
 uv run --no-sync zoo mlp
 uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vollo-compiler'))"
@@ -114,8 +116,6 @@ uv run --no-sync python -c "import importlib.metadata as m; print(m.version('vol
 
 - Without `--no-sync`, `uv run` reinstalls the locked SDK and says nothing.
   The last line confirms which compiler you measured.
-- Without the `==<version>` pin, uv prefers the newest release on PyPI to the
-  wheels in `--find-links`.
 
 ## Writing a model for Vollo
 

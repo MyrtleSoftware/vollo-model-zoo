@@ -42,9 +42,9 @@ jobs:
         run: |
           # A benchmark run is identified by the SDK it measures *and* the zoo
           # version that defined the models.
-          SDK=$(uv run --no-sync python -c 'from benchmark.version import vollo_version; print(vollo_version())')
-          ZOO=$(uv run --no-sync python -c 'from benchmark.version import zoo_version; print(zoo_version())')
-          VERSION=$(uv run --no-sync python -c 'from benchmark.version import benchmark_version; print(benchmark_version())')
+          SDK=$(uv run --no-sync python -c 'from vollo_model_zoo.version import vollo_version; print(vollo_version())')
+          ZOO=$(uv run --no-sync python -c 'from vollo_model_zoo.version import zoo_version; print(zoo_version())')
+          VERSION=$(uv run --no-sync python -c 'from vollo_model_zoo.version import benchmark_version; print(benchmark_version())')
 
           echo "sdk=${SDK}" >> $GITHUB_OUTPUT
           echo "zoo=${ZOO}" >> $GITHUB_OUTPUT
