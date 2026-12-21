@@ -17,7 +17,7 @@ from beartype import beartype
 from packaging.version import parse as parse_version
 
 from benchmark.parse import parse_records_from_json
-from vollo_model_zoo.version import VM, describe_version
+from vollo_model_zoo.version import HW, VM, describe_version
 
 _PAGE = Path(__file__).parent / "site"
 # The plotly.js that the Python package ships, so `uv.lock` pins the page's
@@ -40,10 +40,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # The VM's only: the page can't yet tell card results apart.
-    records = [
-        r for f in args.inputs for r in parse_records_from_json(f) if r["kind"] == VM
-    ]
+    records = [r for f in args.inputs for r in parse_records_from_json(f)]
     if not records:
         print("No valid benchmark results found.")
         return 1
@@ -51,17 +48,37 @@ def main() -> int:
     shutil.copytree(_PAGE, args.output, dirs_exist_ok=True)
     shutil.copy(_PLOTLY_JS, args.output / "plotly.min.js")
     with open(args.output / "data.json", "w") as f:
-        json.dump(site_data(records), f, separators=(",", ":"))
+        json.dump(kinds_data(records), f, separators=(",", ":"))
 
     print(f"Wrote the benchmark website to '{args.output}'.")
     return 0
 
 
 @beartype
+def kinds_data(records: list[dict]) -> dict:
+    """
+    `site_data` for the VM's records and for the cards', each on its own: a
+    card is measured in fewer versions and configs than the VM. A kind with no
+    records is None, and the page then can't switch to it.
+    """
+    return {
+        kind: site_data(of_kind) if (of_kind := _of(records, kind)) else None
+        for kind in (VM, HW)
+    }
+
+
+@beartype
+def _of(records: list[dict], kind: str) -> list[dict]:
+    return [r for r in records if r["kind"] == kind]
+
+
+@beartype
 def site_data(records: list[dict]) -> dict:
     """
     The records as the page plots them: for each model and config, one series
-    per size (`meta`), each listing the versions it was measured in.
+    per size (`meta`), each listing the versions it was measured in. A card's
+    latency is None (`null`) for a size the card couldn't run, which the
+    page skips.
 
     Versions are ordered with `packaging.version.parse` (see `version.py`),
     not as strings, and the page plots against that order: a size first
