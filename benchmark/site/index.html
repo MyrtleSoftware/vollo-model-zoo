@@ -70,11 +70,24 @@
       <a href="https://github.com/MyrtleSoftware/vollo-model-zoo">Vollo Model Zoo</a>,
       over every version benchmarked so far (latest: <span id="latest"></span>).
     </p>
-    <p class="note">
+    <!-- One shown at a time, for the numbers chosen below. -->
+    <p class="note" id="note-vm">
       Note: These latencies are from a (near cycle-accurate) software model but
       without IO (non-negligible for some models)
     </p>
+    <p class="note" id="note-hw" hidden>
+      Note: These latencies are measured on a card, so they include
+      host&lt;-&gt;accelerator IO. A size with no point at a version is one
+      the card couldn't run there.
+    </p>
     <div class="controls">
+      <label
+        >Numbers
+        <select id="kind">
+          <option value="vm">VM (software model)</option>
+          <option value="hw">Card (measured)</option>
+        </select>
+      </label>
       <label>Config <select id="config"></select></label>
       <label
         >Latency
@@ -101,6 +114,7 @@
     <div id="charts"></div>
 
     <script>
+      const kindSelect = document.getElementById("kind");
       const configSelect = document.getElementById("config");
       const latencySelect = document.getElementById("latency");
       const charts = document.getElementById("charts");
@@ -157,6 +171,8 @@
             Math.abs(b.param_count - 1e6) < Math.abs(a.param_count - 1e6) ? b : a,
           );
           const i = best.version.length - 1;
+          // A size the card couldn't run has no latency, and no place on a log scale.
+          if (best.spaced[i] == null || best.contiguous[i] == null) continue;
           points.push({ model, size: best, spaced: best.spaced[i], contiguous: best.contiguous[i], version: latest });
         }
         return points;
@@ -224,6 +240,13 @@
       function plotSummary(data, config) {
         const div = document.getElementById("summary-chart");
         const points = summaryPoints(data, config);
+        if (!points.length) {
+          // The card couldn't run any of them: nothing to plot. Purging drops
+          // the relayout listener too.
+          Plotly.purge(div);
+          summaryHooked = false;
+          return;
+        }
         const lo = Math.min(...points.flatMap((p) => [p.spaced, p.contiguous])) / 1.3;
         const hi = Math.max(...points.flatMap((p) => [p.spaced, p.contiguous])) * 1.3;
         const traces = [
@@ -249,8 +272,8 @@
           type: "log",
           title: { text: title, font: { color: "#52514e" } },
           range: [Math.log10(lo), Math.log10(hi)],
-          tickvals: [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100],
-          ticktext: ["0.1", "0.2", "0.5", "1", "2", "5", "10", "20", "50", "100"],
+          tickvals: [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
+          ticktext: ["0.1", "0.2", "0.5", "1", "2", "5", "10", "20", "50", "100", "200", "500", "1000"],
           showgrid: false,
           zeroline: false,
           showline: true,
@@ -330,11 +353,26 @@
         });
       }
 
-      function render(data) {
+      // The configs of one kind's numbers, and the one to show: `wanted` if
+      // that kind has it, else V80, else the first.
+      function fillConfigs(data, wanted) {
+        const configs = [...new Set(Object.values(data.models).flatMap(Object.keys))].sort();
+        configSelect.replaceChildren(...configs.map((c) => new Option(c, c)));
+        configSelect.value = configs.includes(wanted) ? wanted : configs.includes("V80") ? "V80" : configs[0];
+      }
+
+      // `all` is `data.json`: the VM's numbers and the cards', each plotted
+      // on its own (`site.py`).
+      function render(all) {
+        const kind = kindSelect.value;
+        const data = all[kind];
         const config = configSelect.value;
+        document.getElementById("latest").textContent = data.latest;
+        document.getElementById("note-vm").hidden = kind !== "vm";
+        document.getElementById("note-hw").hidden = kind !== "hw";
         // Replace rather than push, so Back leaves the page instead of
         // stepping through dropdown changes the page wouldn't redraw.
-        history.replaceState(null, "", `#${config}/${latencySelect.value}`);
+        history.replaceState(null, "", `#${config}/${latencySelect.value}/${kind}`);
         plotSummary(data, config);
         const models = Object.keys(data.models).filter((m) => config in data.models[m]);
         toc.replaceChildren(
@@ -370,19 +408,27 @@
 
       fetch("data.json")
         .then((r) => r.json())
-        .then((data) => {
-          document.getElementById("latest").textContent = data.latest;
-          const configs = [...new Set(Object.values(data.models).flatMap(Object.keys))].sort();
-          configSelect.replaceChildren(...configs.map((c) => new Option(c, c)));
+        .then((all) => {
+          // A kind with no results is null: no card numbers yet, say.
+          for (const option of kindSelect.options) option.disabled = !all[option.value];
           let hash = "";
           try {
             hash = decodeURIComponent(location.hash.slice(1));
           } catch {} // A malformed hash (a stray `%`) opens the defaults.
-          const [config, latency] = hash.split("/");
-          configSelect.value = configs.includes(config) ? config : configs.includes("V80") ? "V80" : configs[0];
+          // `#<config>/<latency>/<kind>`; links from before the cards had no
+          // kind, and open the VM's numbers. Only a kind the page offers: the
+          // hash could name one `all` inherits, such as `__proto__`.
+          const [config, latency, kind] = hash.split("/");
+          const known = [...kindSelect.options].some((o) => o.value === kind);
+          kindSelect.value = known && all[kind] ? kind : all.vm ? "vm" : "hw";
+          fillConfigs(all[kindSelect.value], config);
           if (latency === "contiguous") latencySelect.value = latency;
-          configSelect.onchange = latencySelect.onchange = () => render(data);
-          render(data);
+          kindSelect.onchange = () => {
+            fillConfigs(all[kindSelect.value], configSelect.value);
+            render(all);
+          };
+          configSelect.onchange = latencySelect.onchange = () => render(all);
+          render(all);
         });
     </script>
   </body>

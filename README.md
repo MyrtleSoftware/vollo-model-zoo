@@ -916,7 +916,8 @@ hence the `--group benchmarks`:
   This is used to generate the [benchmark README](./benchmark/README.md).
 
 - To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
-  which plots every benchmark JSON file, into `_site/` run:
+  which plots every benchmark JSON file, both the VM's and the cards' numbers,
+  into `_site/` run:
 
   ```fish
   uv run --group benchmarks python -m benchmark.site ./benchmark/data/*.json
