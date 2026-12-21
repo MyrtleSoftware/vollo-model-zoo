@@ -66,7 +66,7 @@
   <body>
     <h1>Vollo Model Zoo Benchmarks</h1>
     <p>
-      Compute latency of each model in the
+      Latency of each model in the
       <a href="https://github.com/MyrtleSoftware/vollo-model-zoo">Vollo Model Zoo</a>,
       over every version benchmarked so far (latest: <span id="latest"></span>).
     </p>
@@ -77,8 +77,7 @@
     </p>
     <p class="note" id="note-hw" hidden>
       Note: These latencies are measured on a card, so they include
-      host&lt;-&gt;accelerator IO. A size with no point at a version is one
-      the card couldn't run there.
+      host&lt;-&gt;accelerator IO.
     </p>
     <div class="controls">
       <label
@@ -353,8 +352,8 @@
         });
       }
 
-      // The configs of one kind's numbers, and the one to show: `wanted` if
-      // that kind has it, else V80, else the first.
+      // Fill the Config dropdown with this kind's configs and select one:
+      // `wanted` if this kind has it, else V80, else the first.
       function fillConfigs(data, wanted) {
         const configs = [...new Set(Object.values(data.models).flatMap(Object.keys))].sort();
         configSelect.replaceChildren(...configs.map((c) => new Option(c, c)));
@@ -415,12 +414,9 @@
           try {
             hash = decodeURIComponent(location.hash.slice(1));
           } catch {} // A malformed hash (a stray `%`) opens the defaults.
-          // `#<config>/<latency>/<kind>`; links from before the cards had no
-          // kind, and open the VM's numbers. Only a kind the page offers: the
-          // hash could name one `all` inherits, such as `__proto__`.
+          // `#<config>/<latency>/<kind>`
           const [config, latency, kind] = hash.split("/");
-          const known = [...kindSelect.options].some((o) => o.value === kind);
-          kindSelect.value = known && all[kind] ? kind : all.vm ? "vm" : "hw";
+          kindSelect.value = ["vm", "hw"].includes(kind) && all[kind] ? kind : all.vm ? "vm" : "hw";
           fillConfigs(all[kindSelect.value], config);
           if (latency === "contiguous") latencySelect.value = latency;
           kindSelect.onchange = () => {
