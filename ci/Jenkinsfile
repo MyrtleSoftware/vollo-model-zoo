@@ -33,11 +33,17 @@ boolean passes(String leg) {
 		return true
 	}
 	publishChecks(name: "ci (${leg})", status: 'IN_PROGRESS')
+	// Jenkins' shell isn't a login one, which would put nix on PATH, and the
+	// machines don't enable flakes
+	def nix = [
+		'PATH+NIX=/nix/var/nix/profiles/default/bin',
+		'NIX_CONFIG=extra-experimental-features = nix-command flakes',
+	]
 	try {
 		timeout(time: 1, unit: 'HOURS') {
-			// By its path, as Jenkins' shell isn't a login one, which adds nix's
-			def nix = '/nix/var/nix/profiles/default/bin/nix'
-			sh "bash -o pipefail -c '${nix} develop -c ci/test.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
+			withEnv(nix) {
+				sh "bash -o pipefail -c 'nix develop -c ci/test.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
+			}
 		}
 	} catch (AbortException e) {
 		def log = sh(returnStdout: true, script: 'tail -n 100 "$WORKSPACE_TMP/ci.log"')
