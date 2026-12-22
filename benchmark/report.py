@@ -73,8 +73,8 @@ def _generate_report(input: Path, output: Path) -> int:
         on_card = [x["kind"] == HW for x in records]
         if all(on_card):
             write(
-                "Note: These latencies are measured on a card, so they include "
-                "host<->accelerator IO"
+                "Note: These latencies are the p99 measured on a card, so they "
+                "include host<->accelerator IO"
             )
         else:
             write(
@@ -84,8 +84,9 @@ def _generate_report(input: Path, output: Path) -> int:
             if any(on_card):
                 write("")
                 write(
-                    "Except the configurations on a card: those latencies "
-                    "are measured on a card, so they include host<->accelerator IO"
+                    "Except the configurations on a card: those latencies are "
+                    "the p99 measured on a card, so they include "
+                    "host<->accelerator IO"
                 )
         write("")
         write(

@@ -285,7 +285,7 @@ def _stats(run: dict) -> dict:
 
 @beartype
 def _latency(run: dict) -> Optional[dict]:
-    return {"microseconds": _stats(run)["mean"]} if _measured(run) else None
+    return {"microseconds": _stats(run)["p99"]} if _measured(run) else None
 
 
 _TIMED_OUT = {"Skipped": "not run after an earlier run timed out"}
@@ -310,7 +310,7 @@ def _entry(ok: vm.Ok, name: str, index: int, card: Card, program: Path) -> dict:
 
     entry = vm.to_dict(ok)
     entry["Ok"].update(
-        # The spaced run's mean is the latency of one inference at a time, as
+        # The spaced run's p99 is the latency of one inference at a time, as
         # the VM's `spaced=True`; the contiguous one's, back to back.
         latency_spaced=_latency(spaced),
         latency_contiguous=_latency(contiguous),

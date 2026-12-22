@@ -76,7 +76,7 @@
       without IO (non-negligible for some models)
     </p>
     <p class="note" id="note-hw" hidden>
-      Note: These latencies are measured on a card, so they include
+      Note: These latencies are the p99 measured on a card, so they include
       host&lt;-&gt;accelerator IO.
     </p>
     <div class="controls">
@@ -84,7 +84,7 @@
         >Numbers
         <select id="kind">
           <option value="vm">VM (software model)</option>
-          <option value="hw">Card (measured)</option>
+          <option value="hw">FPGA (measured)</option>
         </select>
       </label>
       <label>Config <select id="config"></select></label>

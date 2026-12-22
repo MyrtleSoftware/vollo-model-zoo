@@ -247,7 +247,9 @@ def test_run_timing_out_stops_the_card(tmp_path):
 
 def test_results_of_every_size(capsys):
     card = FakeCard(
-        lambda program, index, kind: _output(mean=3 if kind == "spaced" else 2)
+        lambda program, index, kind: (
+            _output(mean=3, p99=5) if kind == "spaced" else _output(mean=2, p99=4)
+        )
     )
     results = _results(card=card)
     assert len(results) == len(_slp_sizes())
@@ -257,13 +259,13 @@ def test_results_of_every_size(capsys):
     for ok, (name, _, _) in zip(compiled, card.runs[::2]):
         assert ok["config"] == "V80"
         assert ok["param_count"] > 0 and ok["cycle_count"] > 0
-        # Each latency is its run's mean, as a float.
-        assert ok["latency_spaced"] == {"microseconds": 3.0}
-        assert ok["latency_contiguous"] == {"microseconds": 2.0}
+        # Each latency is its run's p99, as a float.
+        assert ok["latency_spaced"] == {"microseconds": 5.0}
+        assert ok["latency_contiguous"] == {"microseconds": 4.0}
         assert type(ok["latency_spaced"]["microseconds"]) is float
         assert ok["hardware"]["name"] == name
         assert ok["hardware"]["model_index"] == 0
-        assert ok["hardware"]["contiguous"] == dict(mean=2.0, median=1.4, p99=3.0)
+        assert ok["hardware"]["contiguous"] == dict(mean=2.0, median=1.4, p99=4.0)
     # Each compiled size runs contiguous, then spaced.
     assert [kind for _, _, kind in card.runs] == ["contiguous", "spaced"] * len(
         compiled
@@ -278,7 +280,7 @@ def test_one_run_failing_keeps_the_other(failed):
     ok = next(entry["Ok"] for entry in _results(card=card) if "Ok" in entry)
     other = {"contiguous": "spaced", "spaced": "contiguous"}[failed]
     assert ok[f"latency_{failed}"] is None
-    assert ok[f"latency_{other}"] == {"microseconds": 1.5}
+    assert ok[f"latency_{other}"] == {"microseconds": STATS["p99"]}
     assert ok["hardware"][failed] == error
     assert ok["hardware"][other] == STATS
 
