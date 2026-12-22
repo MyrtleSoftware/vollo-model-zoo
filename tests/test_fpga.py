@@ -524,7 +524,7 @@ def test_zoo_fpga_prints_a_markdown_table(card, capsys, monkeypatch):
     header, _, *rows = table
     assert "latency (us)" in header and "compute latency" not in header
     assert len(rows) == len(card.runs) // 2
-    assert "on a V80 card" in out and "measured on a card" in out
+    assert "on a V80 card" in out and "p99 latencies are measured on a card" in out
 
 
 def test_zoo_fpga_json(card, capsys, monkeypatch):

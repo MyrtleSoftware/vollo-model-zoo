@@ -46,9 +46,7 @@ Models in the zoo include:
 |                       | [Gated Slot Attention](#gated-slot-attention-gsa)     | [`gsa.py`](./vollo_model_zoo/models/gsa.py)                                                                                                           |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
-and calculate the compute-latency for any of these models. Alternatively, see
-the [benchmarks website](https://myrtlesoftware.github.io/vollo-model-zoo/)
-for a quick latency reference.
+and calculate the compute-latency for any of these models.
 
 ## ⚡ Quick start
 
@@ -77,6 +75,16 @@ uv run vollo_model_zoo/models/wavenet.py   # or a copy of it, anywhere
 
 [^1]: The one exception is `nano-llm.py`, which builds on `mamba2.py` and needs
     a copy of it in the same directory.
+
+## 📊 Benchmarks
+
+The [**benchmark website**](https://myrtlesoftware.github.io/vollo-model-zoo/)
+plots the latency of every model in the zoo, at every size and over every
+version benchmarked:
+
+- **FPGA**: the p99 latency measured on a card, including host\<->accelerator IO.
+- **VM**: the compute latency from a (near cycle-accurate) software model,
+  without IO.
 
 ## 🐘 Models
 

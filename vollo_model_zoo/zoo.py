@@ -158,7 +158,7 @@ def run_on_card(model: str, args: argparse.Namespace) -> int:
         results,
         title=f"Card results for model '{model}' on a {config} card:",
         latency="latency (us)",
-        note="Note: These latencies are measured on a card, so they include "
+        note="Note: These p99 latencies are measured on a card, so they include "
         "host<->accelerator IO",
         markdown=args.markdown,
     )

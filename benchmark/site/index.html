@@ -71,20 +71,20 @@
       over every version benchmarked so far (latest: <span id="latest"></span>).
     </p>
     <!-- One shown at a time, for the numbers chosen below. -->
-    <p class="note" id="note-vm">
+    <p class="note" id="note-hw">
+      Note: These p99 latencies are measured on a card, so they include
+      host&lt;-&gt;accelerator IO.
+    </p>
+    <p class="note" id="note-vm" hidden>
       Note: These latencies are from a (near cycle-accurate) software model but
       without IO (non-negligible for some models)
-    </p>
-    <p class="note" id="note-hw" hidden>
-      Note: These latencies are the p99 measured on a card, so they include
-      host&lt;-&gt;accelerator IO.
     </p>
     <div class="controls">
       <label
         >Numbers
         <select id="kind">
-          <option value="vm">VM (software model)</option>
           <option value="hw">FPGA (measured)</option>
+          <option value="vm">VM (software model)</option>
         </select>
       </label>
       <label>Config <select id="config"></select></label>
@@ -414,7 +414,7 @@
           } catch {} // A malformed hash (a stray `%`) opens the defaults.
           // `#<config>/<latency>/<kind>`
           const [config, latency, kind] = hash.split("/");
-          kindSelect.value = ["vm", "hw"].includes(kind) && all[kind] ? kind : all.vm ? "vm" : "hw";
+          kindSelect.value = ["vm", "hw"].includes(kind) && all[kind] ? kind : all.hw ? "hw" : "vm";
           fillConfigs(all[kindSelect.value], config);
           if (latency === "contiguous") latencySelect.value = latency;
           kindSelect.onchange = () => {

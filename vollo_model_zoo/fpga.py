@@ -4,7 +4,7 @@ The zoo on a Vollo card, for `zoo <model> --fpga` and `benchmark --fpga`:
 
 Needs a sourced SDK (`$VOLLO_SDK`) whose wheels are installed (`check_sdk`).
 Each size is compiled for the card's hw config, saved, and run by the SDK's
-`vollo-example` twice: back to back (contiguous) and spaced. Card latencies
+`vollo-example` twice: back to back (contiguous) and spaced. Card p99 latencies
 include host<->accelerator IO, unlike the VM's.
 """
 
