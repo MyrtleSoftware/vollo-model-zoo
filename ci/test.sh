@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 
 case ${1:-} in
 locked)
-	uv lock --check
+	echo "Failing on purpose, to test the check" >&2
+	false
 	;;
 minimum)
 	# Exported, so each `uv run` agrees with this lock rather than re-resolving
