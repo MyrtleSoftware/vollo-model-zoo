@@ -33,7 +33,7 @@ addopts = "-v"
 # `benchmark/` is not installed, so the tests import it from the checkout.
 pythonpath = ["."]
 markers = [
-  "timed: asserts a time limit, so run it without `-n` (see CI's test step)",
+  "timed: asserts a time limit, so run it without `-n` (see `ci/test.sh`)",
 ]
 
 [dependency-groups]

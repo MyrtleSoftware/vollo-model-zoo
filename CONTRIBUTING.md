@@ -187,6 +187,11 @@ reporting tooling) don't need a bump.
 
 ## Pull requests
 
-CI runs on the project's own hardware, and not on drafts, so open a PR as a
-draft (`gh pr create --draft`) and mark it ready when it is. A maintainer
-merges it with the `ready-for-merge` label.
+CI runs [`ci/test.sh`](./ci/test.sh) on Myrtle's own hardware. It runs for a PR
+into `main` that isn't a draft, so open a PR as a draft
+(`gh pr create --draft`) and mark it ready when it is. A PR above the bottom of
+a stack runs once it targets `main`. A maintainer merges it with the
+`ready-for-merge` label.
+
+CI never runs a fork's code. To test a PR from a fork, a maintainer reviews it,
+pushes it to a branch of this repo and opens a PR from there.

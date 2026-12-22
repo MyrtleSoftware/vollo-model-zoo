@@ -1,0 +1,91 @@
+// CI on Myrtle's hardware: runs each leg of ci/test.sh on a pull request into
+// main, and posts it as the GitHub check "ci (<leg>)".
+//
+// The Jenkins job "vollo-model-zoo ci" reads this file. It builds only pull
+// requests from this repo's own branches, and ignores drafts. Keep it from
+// discovering forks: the repo is public, so anyone's code would run on Myrtle's
+// machines.
+
+import hudson.AbortException
+
+// A push stops the build of the commit before it
+properties([disableConcurrentBuilds(abortPrevious: true)])
+
+// Post a finished check. `log`, if any, is shown under the summary, as Jenkins'
+// own logs can be read only from Myrtle's network.
+void conclude(String leg, String title, String summary, String conclusion, String log = '') {
+	def text = log ? "```\n${log}\n```" : ''
+	publishChecks(name: "ci (${leg})", title: title, summary: summary, text: text, conclusion: conclusion)
+}
+
+// Whether the pull request needs the leg: the minimum versions are tested only
+// when it changes the dependencies, or CI. A git error counts as a change.
+boolean needs(String leg) {
+	def diff = "git diff --quiet origin/main...origin/${env.BRANCH_NAME} -- pyproject.toml uv.lock ci"
+	return leg == 'locked' || sh(returnStatus: true, script: diff) != 0
+}
+
+// Run the leg and post its check, returning whether it passed
+boolean passes(String leg) {
+	if (!needs(leg)) {
+		conclude(leg, 'Not needed', 'The pull request changes neither the dependencies nor CI.', 'SUCCESS')
+		return true
+	}
+	publishChecks(name: "ci (${leg})", status: 'IN_PROGRESS')
+	try {
+		timeout(time: 1, unit: 'HOURS') {
+			sh "bash -o pipefail -c 'ci/jenkins.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
+		}
+	} catch (AbortException e) {
+		def log = sh(returnStdout: true, script: 'tail -n 100 "$WORKSPACE_TMP/ci.log"')
+		conclude(leg, 'Failed', "`ci/test.sh ${leg}` failed. The end of its log:", 'FAILURE', log)
+		return false
+	}
+	conclude(leg, 'Passed', "`ci/test.sh ${leg}` passed.", 'SUCCESS')
+	return true
+}
+
+// A pull request above the bottom of a stack can't merge next, so it runs once
+// it targets main. It gets no checks: a neutral one would count as passed. The
+// job doesn't discover forks; this is in case its settings change.
+if (env.CHANGE_FORK || env.CHANGE_TARGET != 'main') {
+	currentBuild.description = 'CI runs only for a pull request into main, from a branch of this repo'
+	currentBuild.result = 'NOT_BUILT'
+	return
+}
+
+def legs = ['locked', 'minimum']
+def unfinished = []
+def failed = []
+for (leg in legs) {
+	unfinished << leg
+	publishChecks(name: "ci (${leg})", status: 'QUEUED')
+}
+try {
+	timeout(time: 24, unit: 'HOURS') {
+		node('zoo_ci') {
+			try {
+				checkout scm
+				// One after the other, even if the first fails: a test asserts how
+				// long a compile takes, so nothing may run beside it
+				for (leg in legs) {
+					if (!passes(leg)) {
+						failed << leg
+					}
+					unfinished.remove(leg)
+				}
+			} finally {
+				deleteDir()
+			}
+		}
+	}
+} catch (e) {
+	// Otherwise the pull request would wait for checks that never finish
+	for (leg in unfinished) {
+		conclude(leg, "Didn't finish", 'It timed out, was stopped, or its machine failed. Press Re-run to try again.', 'FAILURE')
+	}
+	throw e
+}
+if (failed) {
+	error("Failed: ${failed.join(', ')}")
+}
