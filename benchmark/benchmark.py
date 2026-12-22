@@ -115,19 +115,19 @@ def run_on_card(args: argparse.Namespace, version: str) -> int:
         if model_entries:
             results[model] = {config: {HW: model_entries}}
             entries += model_entries
-            # Written after each model, so a crash keeps what the card has run.
+            # Written after each model, so a crash keeps what the FPGA has run.
             # Not before the first: a crash there leaves no file to block a re-run.
             out.write_text(json.dumps({version: results}, indent=2))
     if not results:
         out.write_text(json.dumps({version: results}, indent=2))
-    print(f"Results written to {out}, the card's hw config to {hw_out}")
+    print(f"Results written to {out}, the FPGA's hw config to {hw_out}")
 
     failed = [entry for entry in entries if fpga.has_run_error(entry)]
     if failed:
         print(f"{len(failed)} entries with a RunError in {out}")
         return 1
     if not any(fpga.ran(entry) for entry in entries):
-        print("No size ran on this card: nothing was tested")
+        print("No size ran on this FPGA: nothing was tested")
         return 2
     return 0
 

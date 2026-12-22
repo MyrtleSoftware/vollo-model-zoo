@@ -82,7 +82,8 @@ The [**benchmark website**](https://myrtlesoftware.github.io/vollo-model-zoo/)
 plots the latency of every model in the zoo, at every size and over every
 version benchmarked:
 
-- **FPGA**: the p99 latency measured on a card, including host\<->accelerator IO.
+- **FPGA**: the p99 latency measured on physical hardware, including
+  host\<->accelerator IO.
 - **VM**: the compute latency from a (near cycle-accurate) software model,
   without IO.
 
@@ -907,15 +908,15 @@ hence the `--group benchmarks`:
   then run with `--no-sync`, which keeps the SDK's compiler installed:
 
   ```bash
-  uv run --no-sync zoo mlp --fpga                        # like `zoo mlp`, with the card's latencies
-  uv run --no-sync python -m benchmark.benchmark --fpga  # every model on the card
+  uv run --no-sync zoo mlp --fpga                        # like `zoo mlp`, with the FPGA's latencies
+  uv run --no-sync python -m benchmark.benchmark --fpga  # every model on the FPGA
   ```
 
-  Both detect the card's config, and refuse to run with any compiler but the
+  Both detect the FPGA's config, and refuse to run with any compiler but the
   SDK's.
 
 - To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
-  which plots every benchmark JSON file, both the VM's and the cards' numbers,
+  which plots every benchmark JSON file, both the VM's and the FPGAs' numbers,
   into `_site/` run:
 
   ```fish

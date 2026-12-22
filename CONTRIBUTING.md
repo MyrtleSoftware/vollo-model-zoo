@@ -147,8 +147,8 @@ dependency; see the recipes in [AGENTS.md](./AGENTS.md).
 
 ## Running on a Vollo card
 
-To measure on a card instead of the VM, install the SDK's compiler once, from
-bash or zsh:
+To measure on FPGA hardware instead of the VM, install the SDK's compiler once,
+from bash or zsh:
 
 ```bash
 uv sync --group benchmarks
@@ -168,7 +168,7 @@ See the [README](./README.md#other-utilities) for more.
 ## Versioning
 
 The [benchmarks](https://myrtlesoftware.github.io/vollo-model-zoo/) are
-re-measured automatically, on the VM and on cards, and each run is identified
+re-measured automatically, on the VM and on FPGA hardware, and each run is identified
 by the Vollo SDK version _and_ the version of this repo. A combination already
 on file is not measured again:
 

@@ -1,11 +1,11 @@
 """
-The zoo on a Vollo card, for `zoo <model> --fpga` and `benchmark --fpga`:
-`get_results` is `vm.get_results` with the card's latencies.
+The zoo on Vollo FPGA hardware, for `zoo <model> --fpga` and `benchmark --fpga`:
+`get_results` is `vm.get_results` with the hardware's latencies.
 
 Needs a sourced SDK (`$VOLLO_SDK`) whose wheels are installed (`check_sdk`).
-Each size is compiled for the card's hw config, saved, and run by the SDK's
-`vollo-example` twice: back to back (contiguous) and spaced. Card p99 latencies
-include host<->accelerator IO, unlike the VM's.
+Each size is compiled for the FPGA's hw config, saved, and run by the SDK's
+`vollo-example` twice: back to back (contiguous) and spaced. Hardware p99
+latencies include host<->accelerator IO, unlike the VM's.
 """
 
 import argparse
@@ -28,11 +28,11 @@ from beartype.typing import Generator, Optional, TypeIs, cast
 
 from vollo_model_zoo import catalog, vm
 
-# Fields a card may report differently from the zoo: ignored when matching
+# Fields an FPGA may report differently from the zoo: ignored when matching
 # hardware, then used in order to tell twin configs apart.
 _TIE_BREAKS = ("name", "clock_mhz")
 
-# Exit code of a setup error (no card, no SDK, a bad argument).
+# Exit code of a setup error (no FPGA, no SDK, a bad argument).
 SETUP_ERROR = 64
 
 
@@ -54,7 +54,7 @@ def _same_hardware(hw_config: vc.Config, name: str) -> bool:
 @beartype
 def detect_config(hw_config: vc.Config) -> str:
     """
-    The one zoo config a card's hw config is; no match, or several, is a
+    The one zoo config an FPGA's hw config is; no match, or several, is a
     ValueError.
 
     Configs are matched on hardware alone, then twins (`V80`/`V80LL` differ in
@@ -70,7 +70,7 @@ def detect_config(hw_config: vc.Config) -> str:
 
     if len(matches) != 1:
         raise ValueError(
-            f"the card's hw config ({hw_config.name}, {hw_config.num_cores} cores, "
+            f"the FPGA's hw config ({hw_config.name}, {hw_config.num_cores} cores, "
             f"block size {hw_config.block_size}, {hw_config.clock_mhz} MHz) "
             f"matches {matches or 'no zoo config'}; "
             f"pass --config, one of {list(vm.CONFIGS)}"
@@ -111,7 +111,7 @@ then run the command with `uv run --no-sync`"""
 def check_sdk() -> None:
     """
     Raises a `SetupError` unless the SDK is sourced and its compiler installed:
-    the card runs what the SDK's compiler compiles.
+    the FPGA runs what the SDK's compiler compiles.
     """
     version = _sdk_version()
     installed = importlib.metadata.version("vollo-compiler")
@@ -126,7 +126,7 @@ def check_sdk() -> None:
 @beartype
 def read_hw_config(device: str) -> vc.Config:
     """
-    The hw config of the card `device` (a BDF or an index), by `vollo-tool`.
+    The hw config of the FPGA `device` (a BDF or an index), by `vollo-tool`.
     """
     tool = _sdk() / "bin" / "vollo-tool"
     try:
@@ -216,8 +216,8 @@ def _checked(output: object) -> dict:
 @dataclass
 class Card:
     """
-    Runs programs on one card with `vollo-example`. Once a run times out, the
-    card is assumed stuck: `timed_out` is set and nothing else is run.
+    Runs programs on one FPGA with `vollo-example`. Once a run times out, the
+    hardware is assumed stuck: `timed_out` is set and nothing else is run.
     """
 
     example: Path
@@ -294,7 +294,7 @@ _TIMED_OUT = {"Skipped": "not run after an earlier run timed out"}
 @beartype
 def _entry(ok: vm.Ok, name: str, index: int, card: Card, program: Path) -> dict:
     """
-    Model `index` of a compiled size: its `Ok`, with the card's latencies (null
+    Model `index` of a compiled size: its `Ok`, with the FPGA's latencies (null
     for a run that failed) and both runs' stats under `hardware`, or the
     contiguous run's `RunError` if both failed.
     """
@@ -330,7 +330,7 @@ def _size_results(
 ) -> list[dict]:
     name = f"{model}-{size}"
     # Outside the `try`: building a size is zoo code, so what it raises is a
-    # zoo bug, as on the VM path. Built for the card's hw config, which an
+    # zoo bug, as on the VM path. Built for the FPGA's hw config, which an
     # `instance` may read (e.g. `config.num_cores`).
     built = catalog.build(model, size, hw_config)
     boards = built.get("boards", 1)
@@ -366,7 +366,7 @@ def get_results(
     card: Card,
 ) -> Generator[dict]:
     """
-    The card's results of each size of `model` swept on `hw_config` (see
+    The FPGA's results of each size of `model` swept on `hw_config` (see
     `vm.in_sweep`), as `vm.to_dict` entries plus `RunError`, `CompileError`
     and `Skipped`.
     """
@@ -385,19 +385,19 @@ def get_results(
 def add_card_arguments(parser: argparse.ArgumentParser, *, config: bool = True) -> None:
     """
     The options of `--fpga`; `config=False` for a parser (`zoo`'s) with its
-    own `--config`, read as the card's config.
+    own `--config`, read as the FPGA's config.
     """
-    card = parser.add_argument_group("card (with --fpga)")
+    card = parser.add_argument_group("FPGA (with --fpga)")
     card.add_argument(
         "--device",
         default=os.environ.get("VOLLO_CARD_BDF", "0"),
-        help="card BDF or index (default: $VOLLO_CARD_BDF or 0)",
+        help="FPGA BDF or index (default: $VOLLO_CARD_BDF or 0)",
     )
     if config:
         card.add_argument(
             "--config",
             choices=list(vm.CONFIGS),
-            help="zoo config of the card (default: detected from it)",
+            help="zoo config of the FPGA (default: detected from it)",
         )
     card.add_argument(
         "--example",
@@ -412,7 +412,7 @@ def add_card_arguments(parser: argparse.ArgumentParser, *, config: bool = True) 
 @beartype
 def setup(args: argparse.Namespace) -> tuple[str, vc.Config, Card]:
     """
-    The card's zoo config, hw config and `Card`, once `check_sdk` passes.
+    The FPGA's zoo config, hw config and `Card`, once `check_sdk` passes.
     `args` has `add_card_arguments`' options and a `--config`.
     """
     check_sdk()
@@ -426,7 +426,7 @@ def setup(args: argparse.Namespace) -> tuple[str, vc.Config, Card]:
         config = args.config
         if not _same_hardware(hw_config, config):
             print(
-                f"note: the card's hw config isn't the zoo's {config}", file=sys.stderr
+                f"note: the FPGA's hw config isn't the zoo's {config}", file=sys.stderr
             )
     card = Card(
         example=args.example or build_example(),
@@ -449,7 +449,7 @@ def has_run_error(entry: dict) -> bool:
 @beartype
 def ran(entry: dict) -> bool:
     """
-    Whether the card ran `entry`'s size. A `Skipped` one didn't: a size for
+    Whether the FPGA ran `entry`'s size. A `Skipped` one didn't: a size for
     several boards never runs, and one skipped after a timeout follows that
     run's `RunError`.
     """

@@ -140,7 +140,7 @@ def run_model(model: str, config: str, use_json: bool, markdown: bool = False) -
 @beartype
 def run_on_card(model: str, args: argparse.Namespace) -> int:
     """
-    `zoo <model> --fpga`: `run_model`'s output, with the card's latencies.
+    `zoo <model> --fpga`: `run_model`'s output, with the FPGA's latencies.
     """
     try:
         config, hw_config, card = fpga.setup(args)
@@ -156,10 +156,10 @@ def run_on_card(model: str, args: argparse.Namespace) -> int:
 
     print_table(
         results,
-        title=f"Card results for model '{model}' on a {config} card:",
+        title=f"Hardware results for model '{model}' on a {config} FPGA:",
         latency="latency (us)",
-        note="Note: These p99 latencies are measured on a card, so they include "
-        "host<->accelerator IO",
+        note="Note: These p99 latencies are measured on FPGA hardware, so they "
+        "include host<->accelerator IO",
         markdown=args.markdown,
     )
     return 0
@@ -171,8 +171,8 @@ def print_table(
 ) -> None:
     """
     The table of a model's `Ok` entries (as `to_dict` writes them), one row per
-    size, drawn as they come; other entries are left out. A null latency (a card
-    run that failed) is a blank cell.
+    size, drawn as they come; other entries are left out. A null latency (a run
+    on hardware that failed) is a blank cell.
     """
     print(f"{title}")
     print(f"{describe_version(benchmark_version())}\n")

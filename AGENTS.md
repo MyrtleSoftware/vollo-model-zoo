@@ -152,11 +152,9 @@ The existing models are the examples to copy; the table says which.
   crosses a block boundary, hence sizes like `32 * 6 * 4`. `head_partitions`
   pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
   (`mamba2.py`).
-- **Latency.** The VM models compute only, not IO to and from the host.
-  `zoo.py` and `benchmark/site/index.html` print the same sentence saying so,
-  and another saying that a card's latencies are the p99 and include IO; keep
-  each the same in both. `latency_spaced` is one inference alone,
-  `latency_contiguous` back to back, and a change can move only one of them.
+- **Latency.** VM latencies are compute only; FPGA latencies are the measured
+  p99 and include host IO. `latency_spaced` is one inference alone,
+  `latency_contiguous` back to back.
 - **`quick_compile=True`** trades optimization for compile time. Remove it
   when comparing small differences.
 - **The FLA ports** share helpers (`_exp`, `_short_conv`, `_ShortConvolution`,
