@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Run a leg of CI: ci/test.sh locked|minimum
+# Run a leg of CI, as Jenkins does: nix develop -c ci/test.sh locked|minimum
 #
 # locked:  uv.lock, i.e. what `uv run zoo` users get, and what the weekly
 #          update_vollo.yml moves to each new Vollo release. Lints too.

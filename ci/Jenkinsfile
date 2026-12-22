@@ -1,5 +1,6 @@
 // CI on Myrtle's hardware: runs each leg of ci/test.sh on a pull request into
-// main, and posts it as the GitHub check "ci (<leg>)".
+// main, and posts it as the GitHub check "ci (<leg>)". The machine needs nix, a
+// C++ compiler and an NVIDIA driver; flake.nix provides the rest.
 //
 // The Jenkins job "vollo-model-zoo ci" reads this file. It builds only pull
 // requests from this repo's own branches, and ignores drafts. Keep it from
@@ -21,7 +22,7 @@ void conclude(String leg, String title, String summary, String conclusion, Strin
 // Whether the pull request needs the leg: the minimum versions are tested only
 // when it changes the dependencies, or CI. A git error counts as a change.
 boolean needs(String leg) {
-	def diff = "git diff --quiet origin/main...origin/${env.BRANCH_NAME} -- pyproject.toml uv.lock ci"
+	def diff = "git diff --quiet origin/main...origin/${env.BRANCH_NAME} -- pyproject.toml uv.lock ci flake.nix flake.lock"
 	return leg == 'locked' || sh(returnStatus: true, script: diff) != 0
 }
 
@@ -34,7 +35,7 @@ boolean passes(String leg) {
 	publishChecks(name: "ci (${leg})", status: 'IN_PROGRESS')
 	try {
 		timeout(time: 1, unit: 'HOURS') {
-			sh "bash -o pipefail -c 'ci/jenkins.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
+			sh "bash -o pipefail -c 'nix develop -c ci/test.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
 		}
 	} catch (AbortException e) {
 		def log = sh(returnStdout: true, script: 'tail -n 100 "$WORKSPACE_TMP/ci.log"')

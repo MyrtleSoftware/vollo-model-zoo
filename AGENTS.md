@@ -48,8 +48,8 @@ benchmark/
   data/          the generated results; do not edit by hand
 ci/
   test.sh        what CI runs, one leg at a time
-  jenkins.sh     the same on a Jenkins machine, with uv and caches of CI's own
-  Jenkinsfile    runs the legs on a PR and posts them as its checks
+  Jenkinsfile    runs the legs on a PR, in the flake's dev shell, and posts them
+                 as its checks
 tests/
   models/
     test_models.py   every model on every config
