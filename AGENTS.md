@@ -24,13 +24,11 @@ uv run pre-commit run --all-files
 
 - The `zoo` table leaves out a size that fails to compile. Use `-j` to see it.
 - CI runs `pytest -x`, so a red run shows only the first failure.
-- CI's `minimum` leg runs with every direct dependency at its floor. To
-  reproduce it (this rewrites `uv.lock`; `git restore uv.lock` afterwards):
-
-  ```fish
-  set -x UV_RESOLUTION lowest-direct
-  uv lock && uv sync --all-groups && uv run pytest
-  ```
+- CI is `ci/test.sh locked`, plus `ci/test.sh minimum` when a PR changes the
+  dependencies: every direct dependency at its floor. Run either to reproduce it
+  (`minimum` rewrites `uv.lock`; `git restore uv.lock` afterwards).
+- `ci/Jenkinsfile` runs them on Myrtle's Jenkins. Its logs can be read only from
+  Myrtle's network, so a failed check shows the end of its log.
 
 ## Layout
 
@@ -48,6 +46,10 @@ benchmark/
   README.md      points to the benchmark website
   site/          the benchmark website's page, which plots data/ in the browser
   data/          the generated results; do not edit by hand
+ci/
+  test.sh        what CI runs, one leg at a time
+  Jenkinsfile    runs the legs on a PR, in the flake's dev shell, and posts them
+                 as its checks
 tests/
   models/
     test_models.py   every model on every config
