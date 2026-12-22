@@ -450,7 +450,7 @@ def test_benchmark_writes_the_results_json(card, tmp_path, monkeypatch):
     assert len(data["slp"]["V80"][HW]) == len(_slp_sizes())
     assert vc.Config.load(str(tmp_path / "results.hw_config.json")) == HW_CONFIG
 
-    # `report` and the website read it as the card's.
+    # The website reads it as the card's.
     records = parse_records_from_json(out)
     assert records and {(r["config"], r["kind"]) for r in records} == {("V80", HW)}
 

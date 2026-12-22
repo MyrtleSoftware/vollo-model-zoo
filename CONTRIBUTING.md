@@ -133,8 +133,8 @@ Some test require a GPU and are skipped if one is not present.
 
 `uv.lock` pins the `vollo-compiler` / `vollo-torch` the zoo is developed,
 tested and benchmarked against. A weekly workflow moves the lock to each new
-release and re-measures the benchmarks, so writing a model against the current
-compiler is the expected thing to do.
+release, so writing a model against the current compiler is the expected thing
+to do.
 
 `pyproject.toml` also gives every dependency, the SDK included, a minimum
 version, and CI runs the tests at those minimums too. If your model needs
@@ -167,9 +167,10 @@ See the [README](./README.md#other-utilities) for more.
 
 ## Versioning
 
-The [benchmarks](./benchmark/README.md) are re-measured by a weekly workflow,
-which identifies each run by the Vollo SDK version _and_ the version of this
-repo, then skips the work if it already has that combination on file:
+The [benchmarks](https://myrtlesoftware.github.io/vollo-model-zoo/) are
+re-measured automatically, on the VM and on cards, and each run is identified
+by the Vollo SDK version _and_ the version of this repo. A combination already
+on file is not measured again:
 
 ```text
 benchmark/data/vollo_28.1.0+zoo.0.2.0.json

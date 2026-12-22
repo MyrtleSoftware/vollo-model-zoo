@@ -46,8 +46,8 @@ def zoo_version() -> str:
     """
     Version of this repo, i.e. `[project] version` in `pyproject.toml`.
 
-    Bump it whenever a change alters what the benchmarks measure; the weekly
-    benchmark workflow has no other way to tell that a re-run is due.
+    Bump it whenever a change alters what the benchmarks measure; the
+    benchmarks have no other way to tell that a re-run is due.
     """
     return _installed("vollo-model-zoo")
 
@@ -57,7 +57,7 @@ def benchmark_version(vollo: Optional[str] = None, zoo: Optional[str] = None) ->
     """
     The combined `<vollo>+zoo.<zoo>` version identifying a benchmark run.
 
-    Both parts default to what is installed. The benchmark workflow names its
+    Both parts default to what is installed. `benchmark.benchmark` names its
     output file with this function.
     """
     vollo = vollo_version() if vollo is None else vollo

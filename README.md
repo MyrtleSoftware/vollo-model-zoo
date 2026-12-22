@@ -46,9 +46,9 @@ Models in the zoo include:
 |                       | [Gated Slot Attention](#gated-slot-attention-gsa)     | [`gsa.py`](./vollo_model_zoo/models/gsa.py)                                                                                                           |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
-and calculate the compute-latency for any of these models. Alternatively, have
-a read of the [benchmarks](./benchmark/README.md) for a quick latency
-reference.
+and calculate the compute-latency for any of these models. Alternatively, see
+the [benchmarks website](https://myrtlesoftware.github.io/vollo-model-zoo/)
+for a quick latency reference.
 
 ## ⚡ Quick start
 
@@ -905,15 +905,6 @@ hence the `--group benchmarks`:
 
   Both detect the card's config, and refuse to run with any compiler but the
   SDK's.
-
-- To generate a markdown report from a benchmark JSON file run:
-
-  ```fish
-  uv run --group benchmarks python -m benchmark.report \
-    ./benchmark/data/my-benchmark.json
-  ```
-
-  This is used to generate the [benchmark README](./benchmark/README.md).
 
 - To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
   which plots every benchmark JSON file, both the VM's and the cards' numbers,

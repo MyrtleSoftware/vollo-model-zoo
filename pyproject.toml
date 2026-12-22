@@ -37,7 +37,7 @@ markers = [
 ]
 
 [dependency-groups]
-# What `benchmark/` imports: the weekly benchmark workflow.
+# What `benchmark/` imports: the benchmarks and the website.
 benchmarks = [
   # Here so the website build (`pages.yml`) can take this group alone.
   "beartype>=0.19.0",
@@ -98,8 +98,6 @@ known_first_party = ["benchmark", "mamba2", "vollo_model_zoo"]
 flash-linear-attention = "fla"
 
 [tool.rumdl]
-# The benchmark report is generated (`report.py`), not written.
-exclude = ["benchmark/README.md"]
 disable = ["MD076"]
 
 [tool.rumdl.MD033]

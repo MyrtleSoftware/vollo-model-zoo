@@ -43,7 +43,7 @@ def parse_records_from_json(json_file: str | Path) -> list[dict]:
 
 def _fmt(value) -> str:
     """
-    A meta value as a legend or table shows it: a float computed in `SIZES`
+    A meta value as a legend shows it: a float computed in `SIZES`
     (`172032 / 448 / 448`) to three significant figures, not seventeen.
     """
     return f"{value:.3g}" if isinstance(value, float) else str(value)
