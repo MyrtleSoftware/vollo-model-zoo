@@ -35,7 +35,9 @@ boolean passes(String leg) {
 	publishChecks(name: "ci (${leg})", status: 'IN_PROGRESS')
 	try {
 		timeout(time: 1, unit: 'HOURS') {
-			sh "bash -o pipefail -c 'nix develop -c ci/test.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
+			// By its path, as Jenkins' shell isn't a login one, which adds nix's
+			def nix = '/nix/var/nix/profiles/default/bin/nix'
+			sh "bash -o pipefail -c '${nix} develop -c ci/test.sh ${leg} 2>&1 | tee \"\$WORKSPACE_TMP/ci.log\"'"
 		}
 	} catch (AbortException e) {
 		def log = sh(returnStdout: true, script: 'tail -n 100 "$WORKSPACE_TMP/ci.log"')
