@@ -145,7 +145,7 @@ If you need to compile against a different SDK (an unreleased build, or an
 older release), point uv at a directory of wheels rather than editing the
 dependency; see the recipes in [AGENTS.md](./AGENTS.md).
 
-## Running on a Vollo card
+## Running on an FPGA
 
 To measure on FPGA hardware instead of the VM, install the SDK's compiler once,
 from bash or zsh:

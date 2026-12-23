@@ -53,7 +53,7 @@ def main() -> int:
         choices=list(CONFIGS.keys()),
         default=None,
         help=f"Hardware configuration (FPGA) to simulate (default: {DEFAULT_CONFIG};"
-        " with --fpga, the card's, detected from it)",
+        " with --fpga, the FPGA's, detected from it)",
     )
 
     output = parser.add_mutually_exclusive_group()
@@ -80,7 +80,7 @@ def main() -> int:
     parser.add_argument(
         "--fpga",
         action="store_true",
-        help="Run on a Vollo card instead of the VM, with the sourced SDK's "
+        help="Run on an FPGA instead of the VM, with the sourced SDK's "
         "compiler ($VOLLO_SDK)",
     )
 

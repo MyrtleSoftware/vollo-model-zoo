@@ -41,7 +41,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--fpga",
         action="store_true",
-        help="Run on a Vollo card instead of the VM, with the sourced SDK's "
+        help="Run on an FPGA instead of the VM, with the sourced SDK's "
         "compiler ($VOLLO_SDK)",
     )
     fpga.add_card_arguments(parser)

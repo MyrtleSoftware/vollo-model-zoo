@@ -523,7 +523,7 @@ The window is what lets attention stream. The attention step is wrapped in a
 `vollo_torch.nn.Scan`, so the streaming transform turns a model written over a
 whole sequence into a program that consumes one timestep per inference and
 holds its K/V window in the accelerator's tensor RAM: the KV cache stays on the
-card between inferences, and the host sends a single timestep rather than a
+FPGA between inferences, and the host sends a single timestep rather than a
 growing context. `window_size` fixes how much of it there is, so the state and
 the work per inference are constant in the sequence length.
 
@@ -896,7 +896,7 @@ hence the `--group benchmarks`:
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
-- To run the zoo on a Vollo card, install an extracted Vollo SDK's compiler
+- To run the zoo on an FPGA, install an extracted Vollo SDK's compiler
   into the zoo's environment once, from bash or zsh (which `setup.sh` needs):
 
   ```bash
