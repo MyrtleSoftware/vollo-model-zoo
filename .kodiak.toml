@@ -12,8 +12,7 @@ automerge_label = "ready-for-merge"
 block_on_merge_commits = true
 
 # don't allow PRs whose required check runs have been skipped to be merged:
-# GitHub counts a skipped job as passed, and CI skips the restack pushes of
-# PRs above the bottom of a stack (see ci.yml)
+# GitHub counts a skipped check as passed
 block_on_skipped_required_check_runs = true
 
 # add the merge-queue-head to head of merge queue
