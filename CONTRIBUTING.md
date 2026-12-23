@@ -133,8 +133,8 @@ Some test require a GPU and are skipped if one is not present.
 
 `uv.lock` pins the `vollo-compiler` / `vollo-torch` the zoo is developed,
 tested and benchmarked against. A weekly workflow moves the lock to each new
-release and re-measures the benchmarks, so writing a model against the current
-compiler is the expected thing to do.
+release, so writing a model against the current compiler is the expected thing
+to do.
 
 `pyproject.toml` also gives every dependency, the SDK included, a minimum
 version, and CI runs the tests at those minimums too. If your model needs
@@ -145,10 +145,10 @@ If you need to compile against a different SDK (an unreleased build, or an
 older release), point uv at a directory of wheels rather than editing the
 dependency; see the recipes in [AGENTS.md](./AGENTS.md).
 
-## Running on a Vollo card
+## Running on an FPGA
 
-To measure on a card instead of the VM, install the SDK's compiler once, from
-bash or zsh:
+To measure on FPGA hardware instead of the VM, install the SDK's compiler once,
+from bash or zsh:
 
 ```bash
 uv sync --group benchmarks
@@ -167,9 +167,10 @@ See the [README](./README.md#other-utilities) for more.
 
 ## Versioning
 
-The [benchmarks](./benchmark/README.md) are re-measured by a weekly workflow,
-which identifies each run by the Vollo SDK version _and_ the version of this
-repo, then skips the work if it already has that combination on file:
+The [benchmarks](https://myrtlesoftware.github.io/vollo-model-zoo/) are
+re-measured automatically, on the VM and on FPGA hardware, and each run is identified
+by the Vollo SDK version _and_ the version of this repo. A combination already
+on file is not measured again:
 
 ```text
 benchmark/data/vollo_28.1.0+zoo.0.2.0.json

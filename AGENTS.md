@@ -43,9 +43,9 @@ vollo_model_zoo/
   fpga.py        the zoo on a Vollo card, for `zoo --fpga` / `benchmark --fpga`
   version.py     a benchmark run's identity: SDK and zoo versions
 benchmark/
-  *.py           what the weekly workflow generates data/ with; not installed,
-                 run as `python -m benchmark.<module>`
-  README.md      the generated report; do not edit by hand
+  *.py           what data/ is generated with, and the website built from it;
+                 not installed, run as `python -m benchmark.<module>`
+  README.md      points to the benchmark website
   site/          the benchmark website's page, which plots data/ in the browser
   data/          the generated results; do not edit by hand
 tests/
@@ -152,11 +152,9 @@ The existing models are the examples to copy; the table says which.
   crosses a block boundary, hence sizes like `32 * 6 * 4`. `head_partitions`
   pins groups of a layer's heads to cores with `vollo_torch.CorePartition`
   (`mamba2.py`).
-- **Latency.** The VM models compute only, not IO to and from the host.
-  `zoo.py`, `benchmark/report.py`, `benchmark/README.md` and
-  `benchmark/site/index.html` print the same sentence saying so; keep them
-  the same. `latency_spaced` is one inference alone, `latency_contiguous` back
-  to back, and a change can move only one of them.
+- **Latency.** VM latencies are compute only; FPGA latencies are the measured
+  p99 and include host IO. `latency_spaced` is one inference alone,
+  `latency_contiguous` back to back.
 - **`quick_compile=True`** trades optimization for compile time. Remove it
   when comparing small differences.
 - **The FLA ports** share helpers (`_exp`, `_short_conv`, `_ShortConvolution`,

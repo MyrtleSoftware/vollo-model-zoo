@@ -1,8 +1,7 @@
 # Generated files: GitHub collapses their diffs in a pull request and leaves
 # them out of the language statistics.
 
-# By the weekly benchmark workflow (see benchmark/).
-benchmark/README.md linguist-generated
+# By `benchmark.benchmark`, run on the VM and on cards (see benchmark/).
 benchmark/data/*.json linguist-generated
 
 # By uv.

@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         # locked:  uv.lock, i.e. what `uv run zoo` users get, and what the
-        #          weekly benchmark workflow moves to each new Vollo release.
+        #          weekly `update_vollo.yml` moves to each new Vollo release.
         # minimum: every direct dependency at pyproject.toml's floor. Only
         #          when the PR changes the dependencies.
         deps: [locked, minimum]

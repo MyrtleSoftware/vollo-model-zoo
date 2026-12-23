@@ -46,9 +46,7 @@ Models in the zoo include:
 |                       | [Gated Slot Attention](#gated-slot-attention-gsa)     | [`gsa.py`](./vollo_model_zoo/models/gsa.py)                                                                                                           |
 
 See the [quick-start](#-quick-start) section to find out how to run the VM
-and calculate the compute-latency for any of these models. Alternatively, have
-a read of the [benchmarks](./benchmark/README.md) for a quick latency
-reference.
+and calculate the compute-latency for any of these models.
 
 ## ⚡ Quick start
 
@@ -77,6 +75,17 @@ uv run vollo_model_zoo/models/wavenet.py   # or a copy of it, anywhere
 
 [^1]: The one exception is `nano-llm.py`, which builds on `mamba2.py` and needs
     a copy of it in the same directory.
+
+## 📊 Benchmarks
+
+The [**benchmark website**](https://myrtlesoftware.github.io/vollo-model-zoo/)
+plots the latency of every model in the zoo, at every size and over every
+version benchmarked:
+
+- **FPGA**: the p99 latency measured on physical hardware, including
+  host\<->accelerator IO.
+- **VM**: the compute latency from a (near cycle-accurate) software model,
+  without IO.
 
 ## 🐘 Models
 
@@ -514,7 +523,7 @@ The window is what lets attention stream. The attention step is wrapped in a
 `vollo_torch.nn.Scan`, so the streaming transform turns a model written over a
 whole sequence into a program that consumes one timestep per inference and
 holds its K/V window in the accelerator's tensor RAM: the KV cache stays on the
-card between inferences, and the host sends a single timestep rather than a
+FPGA between inferences, and the host sends a single timestep rather than a
 growing context. `window_size` fixes how much of it there is, so the state and
 the work per inference are constant in the sequence length.
 
@@ -887,7 +896,7 @@ hence the `--group benchmarks`:
   both the Vollo SDK it measured and the version of this repo that defined the
   models, since either one moves the numbers.
 
-- To run the zoo on a Vollo card, install an extracted Vollo SDK's compiler
+- To run the zoo on an FPGA, install an extracted Vollo SDK's compiler
   into the zoo's environment once, from bash or zsh (which `setup.sh` needs):
 
   ```bash
@@ -899,24 +908,15 @@ hence the `--group benchmarks`:
   then run with `--no-sync`, which keeps the SDK's compiler installed:
 
   ```bash
-  uv run --no-sync zoo mlp --fpga                        # like `zoo mlp`, with the card's latencies
-  uv run --no-sync python -m benchmark.benchmark --fpga  # every model on the card
+  uv run --no-sync zoo mlp --fpga                        # like `zoo mlp`, with the FPGA's latencies
+  uv run --no-sync python -m benchmark.benchmark --fpga  # every model on the FPGA
   ```
 
-  Both detect the card's config, and refuse to run with any compiler but the
+  Both detect the FPGA's config, and refuse to run with any compiler but the
   SDK's.
 
-- To generate a markdown report from a benchmark JSON file run:
-
-  ```fish
-  uv run --group benchmarks python -m benchmark.report \
-    ./benchmark/data/my-benchmark.json
-  ```
-
-  This is used to generate the [benchmark README](./benchmark/README.md).
-
 - To build the [benchmark website](https://myrtlesoftware.github.io/vollo-model-zoo/),
-  which plots every benchmark JSON file, both the VM's and the cards' numbers,
+  which plots every benchmark JSON file, both the VM's and the FPGAs' numbers,
   into `_site/` run:
 
   ```fish

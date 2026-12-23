@@ -71,20 +71,20 @@
       over every version benchmarked so far (latest: <span id="latest"></span>).
     </p>
     <!-- One shown at a time, for the numbers chosen below. -->
-    <p class="note" id="note-vm">
+    <p class="note" id="note-hw">
+      Note: These p99 latencies are measured on real FPGA hardware, so they include
+      host&lt;-&gt;accelerator IO.
+    </p>
+    <p class="note" id="note-vm" hidden>
       Note: These latencies are from a (near cycle-accurate) software model but
       without IO (non-negligible for some models)
-    </p>
-    <p class="note" id="note-hw" hidden>
-      Note: These latencies are measured on a card, so they include
-      host&lt;-&gt;accelerator IO.
     </p>
     <div class="controls">
       <label
         >Numbers
         <select id="kind">
+          <option value="hw">FPGA (measured)</option>
           <option value="vm">VM (software model)</option>
-          <option value="hw">Card (measured)</option>
         </select>
       </label>
       <label>Config <select id="config"></select></label>
@@ -99,9 +99,8 @@
     <section class="card" id="summary">
       <h2>Every model at ~1M parameters</h2>
       <p class="note">
-        Each model's size closest to 1M parameters, as in the
-        <a href="https://github.com/MyrtleSoftware/vollo-model-zoo/blob/main/benchmark/README.md">benchmark report</a>,
-        at the latest version. Hover a point for its size.
+        Each model's size closest to 1M parameters, at the latest version.
+        Hover a point for its size.
       </p>
       <div id="summary-chart"></div>
     </section>
@@ -154,9 +153,8 @@
       }
 
       // Each model's size closest to 1M parameters at the config's latest
-      // version, as `report.py` chooses for the benchmark README's table. A
-      // model with no result in that version (removed, or every size failed)
-      // is left out, as the table leaves it out.
+      // version. A model with no result in that version (removed, or every
+      // size failed) is left out.
       function summaryPoints(data, config) {
         const latestOf = (s) => s.version[s.version.length - 1];
         const rank = new Map(data.versions.map((v, i) => [v, i]));
@@ -416,7 +414,7 @@
           } catch {} // A malformed hash (a stray `%`) opens the defaults.
           // `#<config>/<latency>/<kind>`
           const [config, latency, kind] = hash.split("/");
-          kindSelect.value = ["vm", "hw"].includes(kind) && all[kind] ? kind : all.vm ? "vm" : "hw";
+          kindSelect.value = ["vm", "hw"].includes(kind) && all[kind] ? kind : all.hw ? "hw" : "vm";
           fillConfigs(all[kindSelect.value], config);
           if (latency === "contiguous") latencySelect.value = latency;
           kindSelect.onchange = () => {

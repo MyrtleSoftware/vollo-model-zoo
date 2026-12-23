@@ -7,7 +7,7 @@ from vollo_model_zoo.version import HW, VM
 def test_float_meta_is_rounded(tmp_path):
     """
     A size computing a hyperparameter (`expand_k=172032 / 448 / 448`) must not
-    put all seventeen digits in the plot legend and report table.
+    put all seventeen digits in the plot legend.
     """
     ok = dict(
         latency_spaced=dict(microseconds=1.0),

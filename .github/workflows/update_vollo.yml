@@ -1,0 +1,64 @@
+name: Update Vollo
+
+on:
+  schedule:
+    - cron: "0 0 * * 0" # Weekly on Sunday at midnight
+  workflow_dispatch: # Allow manual trigger
+
+jobs:
+  update-vollo:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+
+      - name: Upgrade Vollo to the latest release
+        run: |
+          # The compiler and VM come from PyPI, so upgrading the lock is all it
+          # takes to move to a new SDK -- and committing that lock is what
+          # gives `uv run zoo` users the latest Vollo.
+          uv lock --upgrade-package vollo-compiler --upgrade-package vollo-torch
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Check versions
+        run: uv pip list
+
+      - name: Resolve the SDK version
+        id: identity
+        run: |
+          SDK=$(uv run --no-sync python -c 'from vollo_model_zoo.version import vollo_version; print(vollo_version())')
+          echo "sdk=${SDK}" >> "$GITHUB_OUTPUT"
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "Update lock file: Vollo SDK ${{ steps.identity.outputs.sdk }}"
+          title: "Update lock file: Vollo SDK ${{ steps.identity.outputs.sdk }}"
+          body: |
+            This is an automated PR from `update_vollo.yml`.
+
+            - Locked `vollo-compiler` and `vollo-torch` to ${{ steps.identity.outputs.sdk }}, so `uv run zoo` uses it
+
+            CI on this PR runs the test suite against the newly locked SDK, so a red run here is a real regression in Vollo ${{ steps.identity.outputs.sdk }} or in a model's compatibility with it.
+          branch: "automation/vollo-${{ steps.identity.outputs.sdk }}"
+          base: main
+          delete-branch: true
+          # No `if:` on this step: the action no-ops when the lock didn't
+          # change, i.e. it is already on the latest Vollo.
+          add-paths: |
+            uv.lock
